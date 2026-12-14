@@ -8,14 +8,20 @@ RUN apk --no-cache add \
     tzdata \
     libxml2 \
     libxslt \
+    python3 \
     libxml2-dev \
     libxslt-dev \
-    python3 \
+    gcc \
+    musl-dev \
+    python3-dev \
     pipx && \
     pipx install scsd${SCSD_VERSION:+==}${SCSD_VERSION:-} --global && \
     apk del \
       libxml2-dev \
       libxslt-dev && \
+      gcc \
+      musl-dev \
+      python3-dev && \
     mkdir /data && \
     mkdir /config
 
