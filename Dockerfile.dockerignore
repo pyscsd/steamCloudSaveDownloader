@@ -1,0 +1,9 @@
+**
+!dist/
+dist/**
+!dist/scsd-*.whl
+!docker/
+docker/**
+!docker/entry.sh
+!docker/run.sh
+!docker/scsd_auth

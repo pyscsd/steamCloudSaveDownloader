@@ -1,4 +1,4 @@
-FROM alpine:3.20
+FROM alpine:3.25
 
 ARG SCSD_VERSION
 
