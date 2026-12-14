@@ -161,3 +161,73 @@ class storage:
                 e = err.err(err_enum.CANNOT_REMOVE_OUTDATED)
                 e.set_additional_info(filename + version_suffix)
                 e.log()
+
+    def compact(self, app_ids: list[int]):
+        versions_to_remove = []
+        save_root = pathlib.Path(self.location).resolve()
+        for app_id, game_name in sorted(self.db_.get_stored_game_names(app_ids)):
+            game_dir = self.db_.get_game_dir(app_id)
+            if game_dir is None:
+                continue
+
+            latest_paths = {}
+            for file_id, filename, file_path in self.db_.get_files_info_by_appid(app_id):
+                path = save_root / game_dir / file_path / filename
+                latest_paths[file_id] = path.parent.resolve() / path.name
+            current_paths = set(latest_paths.values())
+
+            for file_id, latest in latest_paths.items():
+                versions = self.db_.get_file_version_by_file_id(file_id)
+                older_versions = [(date, number) for date, number in reversed(versions) if number > 0]
+                if not older_versions:
+                    continue
+
+                if not latest.is_relative_to(save_root):
+                    logger.warning(f"Skipping save outside the save directory: {latest}")
+                    continue
+                if versions[0][1] != 0 or not latest.is_file() or latest.is_symlink():
+                    logger.warning(f"Skipping {latest} because its latest version is unavailable")
+                    continue
+
+                # Removing the oldest version first preserves consecutive version numbers on failure.
+                removals = [
+                    (date, number, latest.with_name(latest.name + self.get_version_suffix(number)))
+                    for date, number in older_versions
+                ]
+                if any(path in current_paths for _, _, path in removals):
+                    logger.warning(f"Skipping {latest} because a backup path is also a current save")
+                    continue
+
+                print(f"{game_name} ({app_id})")
+                print(f"  Keep:   {latest} ({versions[0][0]})")
+                for version_date, version_num, path in removals:
+                    print(f"  Remove: {path} ({version_date})")
+                    versions_to_remove.append((file_id, version_num, path))
+
+        if not versions_to_remove:
+            print("No older save versions to remove.")
+            return
+
+        count = len(versions_to_remove)
+        try:
+            answer = input(f"Remove {count} older save version(s)? [y/n] ")
+        except EOFError:
+            answer = "n"
+        if answer.strip().lower() != "y":
+            print("Compaction cancelled.")
+            return
+
+        for file_id, version_num, path in versions_to_remove:
+            self.remove_older_version(file_id, version_num, path)
+        print(f"Removed {count} older save version(s).")
+
+    @key_interrupt_atomic
+    def remove_older_version(self, file_id: int, version_num: int, path: pathlib.Path):
+        with self.db_.con:
+            self.db_.delete_older_version(file_id, version_num)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exception:
+                error = err.err(err_enum.CANNOT_REMOVE_OUTDATED)
+                error.set_additional_info(str(exception))
+                raise error from exception

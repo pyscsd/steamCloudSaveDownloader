@@ -73,6 +73,14 @@ class args:
             help="Show the files saved locally"
         )
 
+        self.parser.add_argument(
+            "-c",
+            "--compact",
+            metavar="APPID[,APPID...]|all",
+            type=self.compact_targets,
+            help="Preview and remove older local saves for the selected games, keeping the latest version of each file"
+        )
+
     def convert_log_level(level:int):
         if (level == 0):
             return logging.ERROR
@@ -85,7 +93,17 @@ class args:
 
     def parse(self, raw_args):
         parsed_args = self.parser.parse_args(raw_args)
+        if parsed_args.compact is not None and (parsed_args.auth or parsed_args.stored != [-1]):
+            self.parser.error("--compact cannot be combined with -a or -s")
         return vars(parsed_args)
+
+    def compact_targets(self, arg):
+        if arg.strip().lower() == "all":
+            return []
+        app_ids = self.is_int_list(arg)
+        if any(app_id <= 0 for app_id in app_ids):
+            raise argparse.ArgumentTypeError("AppIDs must be positive integers")
+        return list(dict.fromkeys(app_ids))
 
     def is_file(self, arg):
         if len(arg) == 0:

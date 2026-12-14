@@ -258,6 +258,12 @@ class db:
         logger.warning(f'AppID set {diff_set} not found in database')
         return return_payload
 
+    def delete_older_version(self, file_id: int, version_num: int):
+        self.con.execute(
+            "DELETE FROM VERSION WHERE file_id = ? AND version_num = ? AND version_num > 0",
+            (file_id, version_num),
+        )
+
     def get_files_info_by_appid(self, appid:int):
         cur = self.con.cursor()
         query = "SELECT file_id, filename, path FROM FILES WHERE app_id = ?";

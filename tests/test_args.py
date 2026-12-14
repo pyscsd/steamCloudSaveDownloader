@@ -32,6 +32,18 @@ class TestArgs:
         result = args().parse(["-s", "123,456"])
         assert result['stored'] == [123, 456]
 
+    @pytest.mark.parametrize(
+        ("flag", "target", "expected"),
+        [("-c", "123, 456,123", [123, 456]), ("--compact", "all", [])],
+    )
+    def test_compact_targets(self, flag, target, expected):
+        assert args().parse([flag, target])["compact"] == expected
+
+    @pytest.mark.parametrize("target", [[], ["all,123"], ["123,"], ["0"]])
+    def test_invalid_compact_targets(self, target):
+        with pytest.raises(SystemExit):
+            args().parse(["--compact", *target])
+
     def test_combo(self, tmp_path):
         test_config = tmp_path / "test.conf"
         with open(test_config, "w") as f:

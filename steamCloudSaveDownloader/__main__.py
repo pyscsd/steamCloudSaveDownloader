@@ -54,6 +54,7 @@ def in_container_check(parsed_args):
 
 def parse():
     parsed_args = args.args().parse(sys.argv[1:])
+    compact_targets = parsed_args['compact']
 
     def is_stored_specified(parsed_args):
         if parsed_args == [-1]:
@@ -78,6 +79,8 @@ def parse():
                 stored=is_stored_specified(parsed_args['stored'])
             ).load_from_arg(parsed_args)
 
+    if compact_targets is not None:
+        parsed_args['compact'] = compact_targets
     in_container_check(parsed_args)
     return parsed_args
 
@@ -100,6 +103,7 @@ def __main__():
     global logger
 
     notifier_ = None
+    locked_save_dir = None
 
     exit_num = 0
     try:
@@ -116,11 +120,14 @@ def __main__():
         logger.info(f"Files will be saved to '{parsed_args['General']['save_dir']}'")
 
 
-        notifier_ = notifier.create_instance(
-            parsed_args['Notifier']['notifier'],
-            **parsed_args['Notifier'])
+        if parsed_args.get('compact') is None:
+            notifier_ = notifier.create_instance(
+                parsed_args['Notifier']['notifier'],
+                **parsed_args['Notifier'])
 
-        create_lock_file(parsed_args['General']['save_dir'])
+        save_dir = parsed_args['General']['save_dir']
+        create_lock_file(save_dir)
+        locked_save_dir = save_dir
         main(parsed_args, notifier_)
     except err.err as e:
         if notifier_:
@@ -147,9 +154,9 @@ def __main__():
         else:
             print(ec)
         exit_num = err.err_enum.UNKNOWN_EXCEPTION.value
-    if exit_num != err.err_enum.LOCKED.value:
+    if locked_save_dir is not None:
         try:
-            delete_lock_file(parsed_args['General']['save_dir'])
+            delete_lock_file(locked_save_dir)
         except:
             pass
     sys.exit(exit_num)
@@ -288,6 +295,15 @@ def delete_lock_file(path_):
 
 def main(parsed_args, notifier_):
     global logger
+
+    save_dir = parsed_args['General']['save_dir']
+    compact_targets = parsed_args.get('compact')
+    if compact_targets is not None:
+        if not os.path.isfile(os.path.join(save_dir, db.DB_FILENAME)):
+            print("No older save versions to remove.")
+            return
+        storage.storage(save_dir, db.db(save_dir)).compact(compact_targets)
+        return
 
     summary_ = summary(int(parsed_args['Notifier']['level']))
     auth_ = auth(
