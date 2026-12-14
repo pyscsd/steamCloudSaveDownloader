@@ -18,7 +18,7 @@ RUN apk --no-cache add \
     pipx install scsd${SCSD_VERSION:+==}${SCSD_VERSION:-} --global && \
     apk del \
       libxml2-dev \
-      libxslt-dev && \
+      libxslt-dev \
       gcc \
       musl-dev \
       python3-dev && \
