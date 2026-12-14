@@ -6,6 +6,8 @@ ARG SCSD_VERSION
 # TODO: Dynamic tag version
 RUN apk --no-cache add \
     tzdata \
+    libxml2 \
+    libxslt \
     python3 \
     pipx && \
     pipx install scsd${SCSD_VERSION:+==}${SCSD_VERSION:-} --global && \
