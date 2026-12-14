@@ -1,0 +1,134 @@
+const api = new URL("./api/v1/apps", location.href).href;
+const gamesTable = document.querySelector("#games");
+const gameEntry = document.querySelector("#game-entry");
+const fileEntry = document.querySelector("#file-entry");
+const versionList = document.querySelector("#version-list");
+const status = document.querySelector("#status");
+const dateFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+async function getJson(url, signal) {
+  const response = await fetch(url, { signal, cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`Request failed (${response.status})`);
+  }
+  return response.json();
+}
+
+function message(text) {
+  const element = document.createElement("p");
+  element.className = "message";
+  element.setAttribute("role", "status");
+  element.textContent = text;
+  return element;
+}
+
+function loadPanel(panel, content, label) {
+  let request;
+  return async (open) => {
+    request?.abort();
+    if (!open) return;
+
+    request = new AbortController();
+    const { signal } = request;
+    panel.replaceChildren(message(`Loading ${label}…`));
+    try {
+      const result = await content(signal);
+      if (!signal.aborted) panel.replaceChildren(result);
+    } catch (error) {
+      if (!signal.aborted) {
+        panel.replaceChildren(message(`Could not load ${label}. ${error.message}`));
+      }
+    }
+  };
+}
+
+function renderVersions(file, fileUrl) {
+  if (!file.versions.length) return message("No backup versions for this file.");
+
+  const table = versionList.content.firstElementChild.cloneNode(true);
+  table.setAttribute("aria-label", `Backup versions for ${file.filename}`);
+  for (const version of file.versions) {
+    const name = version.version_num === 0 ? "Latest" : `Version ${version.version_num}`;
+    const row = table.tBodies[0].insertRow();
+    row.insertCell().textContent = name;
+
+    const date = document.createElement("time");
+    date.dateTime = version.saved_at;
+    date.textContent = dateFormat.format(new Date(version.saved_at));
+    row.insertCell().append(date);
+
+    const download = document.createElement("a");
+    download.href = `${fileUrl}/download?version=${version.version_num}`;
+    download.textContent = "Download";
+    download.setAttribute("aria-label", `Download ${name.toLowerCase()} backup of ${file.filename}`);
+    row.insertCell().append(download);
+  }
+  return table;
+}
+
+function renderFile(save, filesUrl) {
+  const details = fileEntry.content.firstElementChild.cloneNode(true);
+  details.querySelector(".file-name").textContent = save.filename;
+  details.querySelector(".file-folder").textContent = save.path || "Root folder";
+
+  const fileUrl = `${filesUrl}/${save.file_id}`;
+  const loadVersions = loadPanel(details.querySelector(".file-versions"), async (signal) => {
+    const file = await getJson(fileUrl, signal);
+    return renderVersions(file, fileUrl);
+  }, "backup versions");
+  details.addEventListener("toggle", () => loadVersions(details.open));
+  return details;
+}
+
+function renderGame(game) {
+  const entry = gameEntry.content.cloneNode(true);
+  const toggle = entry.querySelector(".game-toggle");
+  const detailRow = entry.querySelector(".game-details");
+  const panel = entry.querySelector(".game-panel");
+  toggle.querySelector(".game-name").textContent = game.name;
+  entry.querySelector(".app-id").textContent = game.app_id;
+  detailRow.id = `game-${game.app_id}-details`;
+  toggle.setAttribute("aria-controls", detailRow.id);
+
+  const filesUrl = `${api}/${game.app_id}/files`;
+  const loadFiles = loadPanel(panel, async (signal) => {
+    const saves = await getJson(filesUrl, signal);
+    if (!saves.length) return message("No save files for this game.");
+
+    const content = document.createDocumentFragment();
+    const heading = document.createElement("h3");
+    heading.textContent = "Save files";
+    content.append(heading);
+    for (const save of saves) content.append(renderFile(save, filesUrl));
+    return content;
+  }, "save files");
+
+  toggle.addEventListener("click", () => {
+    const expanded = detailRow.hidden;
+    toggle.setAttribute("aria-expanded", String(expanded));
+    detailRow.hidden = !expanded;
+    loadFiles(expanded);
+  });
+  return entry;
+}
+
+async function loadGames() {
+  try {
+    const games = await getJson(api);
+    if (!games.length) {
+      status.textContent = "No backups found. Run scsd with this save directory to create backups.";
+      return;
+    }
+
+    for (const game of games) gamesTable.tBodies[0].append(renderGame(game));
+    gamesTable.hidden = false;
+    status.hidden = true;
+  } catch (error) {
+    status.textContent = `Could not load games. ${error.message}`;
+  }
+}
+
+loadGames();

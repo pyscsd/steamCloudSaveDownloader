@@ -1,0 +1,64 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  color: #18272e;
+  background: #f3f6f6;
+  --surface: #fff;
+  --inset: #f5f8f8;
+  --muted: #52636a;
+  --border: #d4dfe1;
+  --link: #00615f;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 68rem; margin: 0 auto; padding: clamp(1rem, 5vw, 4rem); }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.75rem; }
+h1 { margin: 0; font-size: clamp(1.55rem, 4vw, 2.4rem); line-height: 1.15; }
+h2 { margin: 0; padding: 1rem 1.25rem; font-size: 1.18rem; }
+h3 { margin: 0 0 0.55rem; font-size: 0.93rem; }
+a { color: var(--link); text-underline-offset: 0.2em; }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+.library { background: var(--surface); border: 1px solid var(--border); border-radius: 0.7rem; }
+.message { margin: 0; line-height: 1.55; color: var(--muted); }
+.library > .message { padding: 0 1.25rem 1rem; }
+table { width: 100%; border-collapse: collapse; text-align: start; }
+th { text-align: start; }
+#games { table-layout: fixed; }
+#games > thead th { padding: 0.65rem 1.25rem; background: var(--inset); color: var(--muted); font-size: 0.85rem; border-block: 1px solid var(--border); }
+#games > thead .app-id { width: 9rem; }
+.app-id { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.game-row td { padding: 0.65rem 1.25rem; font-size: 0.9rem; color: var(--muted); }
+.game-row th { padding: 0; }
+.game-row:not(:first-child) { border-top: 1px solid var(--border); }
+.game-row:hover, .game-row:focus-within { background: var(--inset); }
+
+.game-toggle { width: 100%; display: flex; align-items: center; gap: 0.8rem; min-height: 3.25rem; padding: 0.65rem 1.25rem; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.game-toggle:focus-visible { outline-offset: -3px; }
+.game-name, .file-name, .file-folder { overflow-wrap: anywhere; }
+.chevron { display: inline-block; flex: none; width: 0.48rem; height: 0.48rem; border-right: 2px solid; border-bottom: 2px solid; color: var(--link); transform: rotate(-45deg); }
+[aria-expanded="true"] > .chevron, .save-file[open] > summary > .chevron { transform: rotate(45deg); }
+
+.game-details > td { padding: 0; background: var(--inset); }
+.game-panel { padding: 0.85rem 1.25rem 1rem 2.55rem; }
+.save-file { border: 1px solid var(--border); border-radius: 0.4rem; background: var(--surface); }
+.save-file + .save-file { margin-top: 0.45rem; }
+.save-file summary { display: grid; grid-template-columns: 0.6rem minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 0.65rem; min-height: 2.75rem; padding: 0.5rem 0.65rem; cursor: pointer; }
+.save-file summary::-webkit-details-marker { display: none; }
+.file-name { font-weight: 600; }
+.file-folder { color: var(--muted); font-size: 0.85rem; }
+.file-versions { padding: 0 0.65rem; }
+.file-versions .message { padding: 0.5rem 0 0.7rem; }
+.version-table th, .version-table td { padding: 0.6rem 0.4rem; border-top: 1px solid var(--border); font-size: 0.88rem; }
+.version-table th { color: var(--muted); }
+.version-table :is(th, td):last-child { text-align: end; }
+.version-table tr:first-child td:first-child { font-weight: 600; }
+
+@media (max-width: 38rem) {
+  h2, #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
+  #games > thead .app-id { width: 7.5rem; }
+  .game-panel { padding-inline: 0.75rem; }
+  .save-file summary { grid-template-columns: 0.6rem minmax(0, 1fr); row-gap: 0.2rem; }
+  .file-folder { grid-column: 2; }
+}

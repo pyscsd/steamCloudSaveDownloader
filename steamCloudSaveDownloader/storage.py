@@ -75,7 +75,8 @@ class storage:
         except:
             raise err.err(err_enum.CANNOT_CREATE_DIRECTORY)
 
-    def get_version_suffix(self, version_num:int):
+    @staticmethod
+    def get_version_suffix(version_num:int):
         if version_num == 0:
             return ""
         else:

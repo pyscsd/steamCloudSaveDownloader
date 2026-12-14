@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Steam Cloud Save Downloader</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+  <script src="./assets/browser.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Steam Cloud Save Downloader</h1>
+      <a href="./docs">API docs</a>
+    </header>
+    <section class="library" aria-labelledby="games-title">
+      <h2 id="games-title">Games</h2>
+      <p id="status" class="message" role="status">Loading games…</p>
+      <table id="games" aria-labelledby="games-title" hidden>
+        <thead>
+          <tr><th scope="col">Game</th><th scope="col" class="app-id">App ID</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+    <noscript>Enable JavaScript to browse backups.</noscript>
+  </main>
+
+  <template id="game-entry">
+    <tr class="game-row">
+      <th scope="row">
+        <button class="game-toggle" type="button" aria-expanded="false">
+          <span class="chevron" aria-hidden="true"></span>
+          <span class="game-name"></span>
+        </button>
+      </th>
+      <td class="app-id"></td>
+    </tr>
+    <tr class="game-details" hidden><td colspan="2"><div class="game-panel"></div></td></tr>
+  </template>
+
+  <template id="file-entry">
+    <details class="save-file">
+      <summary>
+        <span class="chevron" aria-hidden="true"></span>
+        <span class="file-name"></span>
+        <span class="file-folder"></span>
+      </summary>
+      <div class="file-versions"></div>
+    </details>
+  </template>
+
+  <template id="version-list">
+    <table class="version-table">
+      <thead>
+        <tr><th scope="col">Version</th><th scope="col">Saved</th><th scope="col">Download</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </template>
+</body>
+</html>

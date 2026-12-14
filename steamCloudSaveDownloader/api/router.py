@@ -1,0 +1,168 @@
+import sqlite3
+import stat
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, HTTPException, Path as PathParameter, Query, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from ..db import DB_FILENAME
+from ..storage import storage
+
+
+router = APIRouter(tags=["Backups"])
+SQLITE_MAX_INTEGER = (1 << 63) - 1
+RecordId = Annotated[int, PathParameter(gt=0, le=SQLITE_MAX_INTEGER)]
+VersionNumber = Annotated[int, Query(ge=0, le=SQLITE_MAX_INTEGER)]
+STEAM_TIME_ZONE = ZoneInfo("America/Los_Angeles")
+
+
+class SteamApp(BaseModel):
+    app_id: int
+    name: str
+
+
+class SaveFile(BaseModel):
+    file_id: int
+    filename: str
+    path: str
+
+
+class SaveVersion(BaseModel):
+    version_num: int
+    saved_at: datetime
+
+
+class SaveFileInfo(SaveFile):
+    app_id: int
+    versions: list[SaveVersion]
+
+
+@contextmanager
+def _read_database(save_dir: Path):
+    database_path = save_dir / DB_FILENAME
+    if not database_path.is_file():
+        yield None
+        return
+
+    # Open one read-only snapshot per request, including when both file and version rows are read.
+    with closing(sqlite3.connect(f"{database_path.as_uri()}?mode=ro", uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("BEGIN")
+        yield connection
+
+
+def _get_file(connection: sqlite3.Connection | None, app_id: int, file_id: int) -> sqlite3.Row:
+    row = None
+    if connection is not None:
+        row = connection.execute(
+            """SELECT f.file_id, f.filename, f.path, g.dir_name
+               FROM FILES AS f JOIN GAMES AS g ON g.app_id = f.app_id
+               WHERE f.app_id = ? AND f.file_id = ?""",
+            (app_id, file_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Save file not found")
+    return row
+
+
+def _get_download(save_dir: Path, file: sqlite3.Row, version: int) -> FileResponse:
+    game_folder = file["dir_name"]
+    if not game_folder or Path(game_folder).name != game_folder:
+        raise HTTPException(status_code=404, detail="Backup file is unavailable")
+
+    try:
+        game_dir = (save_dir / game_folder).resolve(strict=True)
+        filename = file["filename"]
+        if game_dir != save_dir / game_folder or Path(filename).name != filename:
+            raise FileNotFoundError
+        version_filename = filename + storage.get_version_suffix(version)
+        backup = (game_dir / file["path"] / version_filename).resolve(strict=True)
+        if not backup.is_relative_to(game_dir):
+            raise FileNotFoundError
+        backup_stat = backup.stat()
+        if not stat.S_ISREG(backup_stat.st_mode):
+            raise FileNotFoundError
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="Backup file is unavailable") from exc
+
+    return FileResponse(
+        backup,
+        media_type="application/octet-stream",
+        filename=filename,
+        stat_result=backup_stat,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get("/apps")
+def list_apps(request: Request) -> list[SteamApp]:
+    with _read_database(request.app.state.save_dir) as connection:
+        if connection is None:
+            return []
+        rows = connection.execute(
+            "SELECT app_id, game_name AS name FROM GAMES ORDER BY game_name COLLATE NOCASE, app_id"
+        )
+        return [SteamApp(**row) for row in rows]
+
+
+@router.get("/apps/{app_id}/files", responses={404: {"description": "Steam app not found"}})
+def list_files(request: Request, app_id: RecordId) -> list[SaveFile]:
+    with _read_database(request.app.state.save_dir) as connection:
+        if connection is None or connection.execute(
+            "SELECT 1 FROM GAMES WHERE app_id = ?", (app_id,)
+        ).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Steam app not found")
+        rows = connection.execute(
+            """SELECT file_id, filename, path FROM FILES WHERE app_id = ?
+               ORDER BY path COLLATE NOCASE, filename COLLATE NOCASE, file_id""",
+            (app_id,),
+        )
+        return [SaveFile(**row) for row in rows]
+
+
+@router.get("/apps/{app_id}/files/{file_id}", responses={404: {"description": "Save file not found"}})
+def get_file_info(request: Request, app_id: RecordId, file_id: RecordId) -> SaveFileInfo:
+    with _read_database(request.app.state.save_dir) as connection:
+        file = _get_file(connection, app_id, file_id)
+        versions = connection.execute(
+            "SELECT version_num, time FROM VERSION WHERE file_id = ? ORDER BY version_num",
+            (file_id,),
+        )
+        return SaveFileInfo(
+            app_id=app_id,
+            file_id=file_id,
+            filename=file["filename"],
+            path=file["path"],
+            versions=[
+                SaveVersion(
+                    version_num=number,
+                    # The downloader stores Steam's Pacific wall time without a timezone.
+                    saved_at=datetime.fromisoformat(saved_at).replace(tzinfo=STEAM_TIME_ZONE).astimezone(UTC),
+                )
+                for number, saved_at in versions
+            ],
+        )
+
+
+@router.get(
+    "/apps/{app_id}/files/{file_id}/download",
+    response_class=FileResponse,
+    responses={
+        200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}},
+        404: {"description": "Save file or backup version unavailable"},
+    },
+)
+def download_file(request: Request, app_id: RecordId, file_id: RecordId, version: VersionNumber = 0):
+    save_dir = request.app.state.save_dir
+    with _read_database(save_dir) as connection:
+        file = _get_file(connection, app_id, file_id)
+        if connection.execute(
+            "SELECT 1 FROM VERSION WHERE file_id = ? AND version_num = ?", (file_id, version)
+        ).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Backup version not found")
+        return _get_download(save_dir, file, version)
