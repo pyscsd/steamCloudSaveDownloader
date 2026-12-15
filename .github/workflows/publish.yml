@@ -81,12 +81,13 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: |
-            hhhhojeihsu/scsd
+          images: hhhhojeihsu/scsd
+          tags: type=ref,event=tag
       - name: Docker Build and Push
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: downloader
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           build-args: SCSD_VERSION=${{ steps.downloader.outputs.version }}

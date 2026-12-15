@@ -64,6 +64,15 @@ In addition to that, the program will wait for a random amount of time (a few se
 ## Docker
 Docker image is available at [Docker Hub](https://hub.docker.com/r/hhhhojeihsu/scsd). It has built in scheduler and will run scsd automatically at given time (At minute 39 past every 2nd hour).
 
+Each release uses its Git tag as the Docker tag in the same repository.
+
+| Example Docker image | Included services |
+| --- | --- |
+| `hhhhojeihsu/scsd:v0.2.0` | `scsd` downloader and cron |
+| `hhhhojeihsu/scsd:web-v0.2.0` | `scsd` downloader, cron, and `scsd-web` |
+
+The `latest` tag points to the downloader image.
+
 Below is the minimal example for running within docker. This will bind mount the `data` directory and run the authentication process.
 
 ```sh

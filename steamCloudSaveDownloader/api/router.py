@@ -80,7 +80,7 @@ def _get_download(save_dir: Path, file: sqlite3.Row, version: int) -> FileRespon
         filename = file["filename"]
         if game_dir != save_dir / game_folder or Path(filename).name != filename:
             raise FileNotFoundError
-        version_filename = filename + storage.get_version_suffix(version)
+        version_filename = f"{filename}{storage.s_version_prefix}{version}" if version else filename
         backup = (game_dir / file["path"] / version_filename).resolve(strict=True)
         if not backup.is_relative_to(game_dir):
             raise FileNotFoundError

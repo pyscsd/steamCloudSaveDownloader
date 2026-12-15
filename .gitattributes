@@ -1,0 +1,3 @@
+docker/*.sh text eol=lf
+docker/scsd_auth text eol=lf
+docker/s6-rc.d/** text eol=lf
