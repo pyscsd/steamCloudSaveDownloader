@@ -19,12 +19,11 @@ scsd-web = "steamCloudSaveDownloader.api.cli:main"
 
 [tool.hatch.version]
 source = "vcs"
-tag-pattern = '^(?:web-v)?(?P<version>\d+(?:\.\d+){1,2}(?:b\d+)?)$'
 fallback-version = "0.0.0.dev0"
 
 [tool.hatch.version.raw-options]
 search_parent_directories = true
-git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "web-v[0-9]*"]
+git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "v[0-9]*"]
 
 [tool.hatch.build.targets.wheel]
 include = ["*.py", "/static/**"]

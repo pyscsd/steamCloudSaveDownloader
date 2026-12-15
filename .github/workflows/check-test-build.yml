@@ -170,3 +170,9 @@ jobs:
           name: dist-web
           path: dist/web/
           if-no-files-found: error
+      - name: Upload scsd-web wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: scsd-web-wheel
+          path: dist/web/*.whl
+          if-no-files-found: error

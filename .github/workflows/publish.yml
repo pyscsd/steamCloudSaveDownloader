@@ -52,6 +52,7 @@ jobs:
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, 'b') }}
           fail_on_unmatched_files: true
           files: |
             dist/*.whl
@@ -70,6 +71,7 @@ jobs:
         env:
           SCSD_VERSION: ${{ steps.downloader.outputs.version }}
         run: |
+          sleep 120
           curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 \
             --output /dev/null "https://pypi.org/pypi/scsd/$SCSD_VERSION/json"
       - name: Docker Login
