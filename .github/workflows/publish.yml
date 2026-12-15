@@ -8,8 +8,6 @@ on:
 jobs:
   build:
     uses: ./.github/workflows/check-test-build.yml
-    with:
-      package: cli
   publish:
     needs:
       - build
@@ -93,3 +91,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           build-args: SCSD_VERSION=${{ steps.downloader.outputs.version }}
+  docker_web:
+    needs: publish
+    uses: ./.github/workflows/publish-web.yml
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

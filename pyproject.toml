@@ -26,19 +26,17 @@ files = ["requirements.txt"]
 "Bug Tracker" = "https://github.com/hhhhhojeihsu/steamCloudSaveDownloader/issues"
 
 [project.optional-dependencies]
-web = ["scsd-web>=0.0.1,<1"]
+web = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1"]
 
 [project.scripts]
 scsd = "steamCloudSaveDownloader.__main__:__main__"
+scsd-web = "steamCloudSaveDownloader.api.cli:main"
 
 [tool.hatch.version]
 source = "vcs"
 
 [tool.hatch.version.raw-options]
 git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "v[0-9]*"]
-
-[tool.hatch.build]
-exclude = ["/steamCloudSaveDownloader/api", "/tests/test_api.py", "/scsd-web"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["steamCloudSaveDownloader"]

@@ -1,75 +1,29 @@
-name: Publish scsd-web
+name: Publish web Docker image
 
 on:
-  push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+b[0-9]+'
+  workflow_call:
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: true
+      DOCKERHUB_TOKEN:
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    uses: ./.github/workflows/check-test-build.yml
-    with:
-      package: web
-
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: pypi-api
-      url: https://pypi.org/project/scsd-web/
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist-web
-          path: dist/web/
-      - name: Wait for the matching scsd release on PyPI
-        run: |
-          version=${GITHUB_REF_NAME#v}
-          curl --fail --silent --show-error --retry 60 --retry-all-errors --retry-delay 10 \
-            --output /dev/null "https://pypi.org/pypi/scsd/$version/json"
-          python -m pip install --dry-run --ignore-installed "scsd==$version" dist/web/*.whl
-      - name: Publish scsd-web to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: dist/web/
-
-  release:
-    needs: publish
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist-web
-          path: dist/web/
-      - name: Attach web packages to the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          timeout 5m bash -c 'until gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; do sleep 5; done'
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
-            dist/web/*.whl dist/web/*.tar.gz
-
   docker:
-    needs: publish
     runs-on: ubuntu-latest
     env:
       IMAGE: hhhhojeihsu/scsd:web-${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check scsd-web version on PyPI
+      - name: Wait for the tagged scsd release on PyPI
         id: web
         run: |
           version=${GITHUB_REF_NAME#v}
           curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 \
-            --output /dev/null "https://pypi.org/pypi/scsd-web/$version/json"
+            --output /dev/null "https://pypi.org/pypi/scsd/$version/json"
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Build scsd-web image
         uses: docker/build-push-action@v6
@@ -78,9 +32,7 @@ jobs:
           target: api
           load: true
           tags: ${{ env.IMAGE }}
-          build-args: |
-            SCSD_VERSION=${{ steps.web.outputs.version }}
-            SCSD_WEB_VERSION=${{ steps.web.outputs.version }}
+          build-args: SCSD_VERSION=${{ steps.web.outputs.version }}
       - name: Test cron and scsd-web in the same container
         run: |
           container=$(docker run -d -e PUID=1234 -e PGID=2345 \

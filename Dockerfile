@@ -20,10 +20,8 @@ VOLUME ["/data", "/config"]
 
 FROM downloader-runtime AS api
 
-ARG SCSD_WEB_VERSION
-
 RUN apk add --no-cache s6-overlay \
-    && pipx install --global "scsd-web${SCSD_WEB_VERSION:+==${SCSD_WEB_VERSION}}"
+    && pipx inject --global scsd 'scsd[web]'
 
 COPY docker/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 RUN chmod 755 /etc/s6-overlay/s6-rc.d/crond/run /etc/s6-overlay/s6-rc.d/scsd-web/run
