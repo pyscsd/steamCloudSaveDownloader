@@ -22,6 +22,7 @@ jobs:
         id: web
         run: |
           version=${GITHUB_REF_NAME#v}
+          sleep 180
           curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 \
             --output /dev/null "https://pypi.org/pypi/scsd/$version/json"
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"

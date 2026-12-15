@@ -24,6 +24,7 @@ RUN apk add --no-cache s6-overlay \
     && pipx inject --global scsd 'scsd[web]'
 
 COPY docker/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
+COPY docker/user-bundles.d/ /etc/s6-overlay/user-bundles.d/
 RUN chmod 755 /etc/s6-overlay/s6-rc.d/crond/run /etc/s6-overlay/s6-rc.d/scsd-web/run
 
 ENV S6_KEEP_ENV=1 S6_BEHAVIOUR_IF_STAGE2_FAILS=2

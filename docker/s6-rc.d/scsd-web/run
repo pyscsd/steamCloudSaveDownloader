@@ -1,2 +1,3 @@
 #!/bin/sh
-exec /bin/sh /root/entry.sh --web-service "$@"
+# s6 passes the service directory name as an argument to this script.
+exec /bin/sh /root/entry.sh --web-service

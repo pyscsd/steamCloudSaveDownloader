@@ -7,3 +7,5 @@ docker/**
 !docker/scsd_auth
 !docker/s6-rc.d/
 !docker/s6-rc.d/**
+!docker/user-bundles.d/
+!docker/user-bundles.d/**
