@@ -1,9 +1,9 @@
 **
-!dist/
-dist/**
-!dist/scsd-*.whl
 !docker/
 docker/**
+!docker/auto_update.sh
 !docker/entry.sh
 !docker/run.sh
 !docker/scsd_auth
+!docker/s6-rc.d/
+!docker/s6-rc.d/**

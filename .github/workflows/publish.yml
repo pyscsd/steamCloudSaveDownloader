@@ -87,7 +87,6 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          target: downloader
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           build-args: SCSD_VERSION=${{ steps.downloader.outputs.version }}

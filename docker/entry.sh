@@ -3,13 +3,10 @@
 PUID=${PUID:=1000}
 PGID=${PGID:=1000}
 CRON_VAR="${CRON_VAR:=39 */2 * * *}"
-AUTO_UPDATE="${AUTO_UPDATE:=false}"
+AUTO_UPDATE_CRON="${AUTO_UPDATE_CRON:-27 */4 * * *}"
 
 new_user () {
-    id user > /dev/null 2> /dev/null
-    USER_EXIST="$?"
-
-    if [ "$USER_EXIST" -eq 0 ]; then
+    if id user > /dev/null 2>&1; then
         echo "[entry.sh] User exist, skip creation"
         return
     fi
@@ -41,26 +38,16 @@ set_cron () {
     rm /tmp/cron
 }
 
-setup_auto_update() {
-    echo "[entry.sh] Setting up auto update"
-
-    if [ "${AUTO_UPDATE}" = "false" ]; then
-        crontab -r
-        echo "[entry.sh] Auto update set to disabled"
-        return
-    fi
-
-    cat /etc/crontabs/root | grep 'pipx upgrade scsd' > /dev/null 2> /dev/null
-    retval=$?
-
-    if [ $retval -eq 0 ]; then
-        echo "[entry.sh] Auto update job exist->Skipped"
-        return
-    fi
-
-    echo "27 */4 * * * pipx upgrade scsd --global" >> /etc/crontabs/root
-    echo "[entry.sh] Auto update added to crontab"
-
+set_auto_update_cron () {
+    {
+        if [ -f /etc/crontabs/root ]; then
+            awk '
+                NF >= 3 && $1 !~ /^#/ && $(NF - 1) == "/bin/sh" && $NF == "/opt/auto_update.sh" { next }
+                { print }
+            ' /etc/crontabs/root
+        fi
+        printf '%s /bin/sh /opt/auto_update.sh\n' "$AUTO_UPDATE_CRON"
+    } | crontab -
 }
 
 gen_default_config () {
@@ -88,11 +75,33 @@ create_scsd_dockerenv () {
     touch "/.scsd_dockerenv"
 }
 
+is_web_service () {
+    [ "${1:-}" = "--web-service" ]
+}
+
+start_web () {
+    config=/config/scsd.conf
+    if [ ! -f "$config" ]; then
+        config=/config/scsd.conf.default
+    fi
+
+    # Cron starts downloader jobs in this user's home directory.
+    cd /user || exit 1
+    exec s6-setuidgid user scsd-web -f "$config" "$@"
+}
+
+if is_web_service "$@"; then
+    shift
+    start_web "$@"
+fi
+
 new_user
 set_permission
 set_cron
-setup_auto_update
+set_auto_update_cron
 gen_default_config
 create_scsd_dockerenv
 
-exec crond -f -d 8
+if [ "${1:-}" != "--setup-only" ]; then
+    exec crond -f -d 8
+fi

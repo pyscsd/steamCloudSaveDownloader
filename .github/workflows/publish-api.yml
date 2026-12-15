@@ -1,0 +1,97 @@
+name: Publish scsd-web
+
+on:
+  push:
+    tags:
+      - 'web-v.[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/check-test-build.yml
+    with:
+      package: web
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi-api
+      url: https://pypi.org/project/scsd-web/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-web
+          path: dist/web/
+      - name: Check that scsd-web dependencies are on PyPI
+        run: python -m pip install --dry-run --ignore-installed dist/web/*.whl
+      - name: Publish scsd-web to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/web/
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-web
+          path: dist/web/
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          make_latest: 'false'
+          fail_on_unmatched_files: true
+          files: |
+            dist/web/*.whl
+            dist/web/*.tar.gz
+
+  docker:
+    needs: publish
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: hhhhojeihsu/scsd:${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check scsd-web version on PyPI
+        id: web
+        run: |
+          version=${GITHUB_REF_NAME#web-v.}
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 \
+            --output /dev/null "https://pypi.org/pypi/scsd-web/$version/json"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Build scsd-web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: api
+          load: true
+          tags: ${{ env.IMAGE }}
+          build-args: SCSD_WEB_VERSION=${{ steps.web.outputs.version }}
+      - name: Test cron and scsd-web in the same container
+        run: |
+          container=$(docker run -d -e PUID=1234 -e PGID=2345 \
+            -e 'CRON_VAR=15 3 * * 1' -e 'AUTO_UPDATE_CRON=45 4 * * 2' "$IMAGE")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          if ! timeout 15s bash -c 'until docker exec "$1" pidof crond >/dev/null && docker exec "$1" wget -qO- http://127.0.0.1:8000/api/v1/apps | grep -Fxq "[]"; do sleep 1; done' _ "$container"; then
+            docker logs "$container"
+            exit 1
+          fi
+          docker exec "$container" crontab -u user -l | grep -Fx '15 3 * * 1 /bin/sh /opt/run.sh'
+          docker exec "$container" crontab -l | grep -Fx '45 4 * * 2 /bin/sh /opt/auto_update.sh'
+          test "$(docker exec "$container" stat -c '%u:%g' /data)" = '1234:2345'
+          test "$(docker exec "$container" stat -c '%u:%g' /config)" = '1234:2345'
+      - name: Sign in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Publish scsd-web image
+        run: docker push "$IMAGE"
