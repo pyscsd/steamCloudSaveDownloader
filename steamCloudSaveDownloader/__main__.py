@@ -3,6 +3,7 @@ from .auth import auth
 from . import config
 from . import db
 from . import err
+from . import ipc
 from .notifier import notifier
 from . import storage
 from . import stored
@@ -13,6 +14,8 @@ from . import web
 
 import logging
 import logging.handlers
+from contextlib import ExitStack
+from multiprocessing import freeze_support
 import os
 import sys
 import traceback
@@ -55,6 +58,7 @@ def in_container_check(parsed_args):
 def parse():
     parsed_args = args.args().parse(sys.argv[1:])
     compact_targets = parsed_args['compact']
+    ipc_enabled = parsed_args['ipc']
 
     def is_stored_specified(parsed_args):
         if parsed_args == [-1]:
@@ -81,6 +85,7 @@ def parse():
 
     if compact_targets is not None:
         parsed_args['compact'] = compact_targets
+    parsed_args['ipc'] = ipc_enabled
     in_container_check(parsed_args)
     return parsed_args
 
@@ -102,6 +107,7 @@ def get_overall_target_counts(p_target:dict, p_game_list:list) -> int:
 def __main__():
     global logger
 
+    freeze_support()
     notifier_ = None
     locked_save_dir = None
 
@@ -128,7 +134,13 @@ def __main__():
         save_dir = parsed_args['General']['save_dir']
         create_lock_file(save_dir)
         locked_save_dir = save_dir
-        main(parsed_args, notifier_)
+        with ExitStack() as services:
+            if parsed_args['ipc']:
+                try:
+                    services.enter_context(ipc.serve(save_dir))
+                except (OSError, EOFError, psutil.Error) as e:
+                    logger.warning("Could not start downloader IPC: %s", e)
+            main(parsed_args, notifier_)
     except err.err as e:
         if notifier_:
             if not notifier_.send(e.get_msg(), False):

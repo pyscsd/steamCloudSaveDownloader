@@ -32,6 +32,13 @@ class TestArgs:
         result = args().parse(["-s", "123,456"])
         assert result['stored'] == [123, 456]
 
+    def test_ipc_flag_is_hidden(self):
+        parser = args()
+        assert not parser.parse([])["ipc"]
+        assert parser.parse(["-i"])["ipc"]
+        assert parser.parse(["--ipc"])["ipc"]
+        assert "--ipc" not in parser.parser.format_help()
+
     @pytest.mark.parametrize(
         ("flag", "target", "expected"),
         [("-c", "123, 456,123", [123, 456]), ("--compact", "all", [])],

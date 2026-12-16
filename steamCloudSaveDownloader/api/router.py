@@ -6,11 +6,12 @@ from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Path as PathParameter, Query, Request
+from fastapi import APIRouter, HTTPException, Path as PathParameter, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..db import DB_FILENAME
+from ..ipc import is_running
 from ..storage import storage
 
 
@@ -24,6 +25,10 @@ STEAM_TIME_ZONE = ZoneInfo("America/Los_Angeles")
 class SteamApp(BaseModel):
     app_id: int
     name: str
+
+
+class DownloaderStatus(BaseModel):
+    running: bool
 
 
 class SaveFile(BaseModel):
@@ -97,6 +102,12 @@ def _get_download(save_dir: Path, file: sqlite3.Row, version: int) -> FileRespon
         stat_result=backup_stat,
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+@router.get("/status")
+def downloader_status(request: Request, response: Response) -> DownloaderStatus:
+    response.headers["Cache-Control"] = "no-store"
+    return DownloaderStatus(running=is_running(request.app.state.save_dir))
 
 
 @router.get("/apps")

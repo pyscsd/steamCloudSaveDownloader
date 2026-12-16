@@ -15,6 +15,7 @@ function setupSidebar() {
   const toggle = document.querySelector("#sidebar-toggle");
   const tabs = Array.from(sidebar.querySelectorAll('[role="tab"]'));
   const panels = tabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
+  const watchStatus = setupStatusPolling();
 
   function setExpanded(expanded) {
     if (!expanded && sidebar.contains(document.activeElement)) toggle.focus();
@@ -32,6 +33,7 @@ function setupSidebar() {
       tab.tabIndex = selected ? 0 : -1;
       panels[tabIndex].hidden = !selected;
     });
+    watchStatus(tabs[index].id === "status-tab");
   }
 
   toggle.addEventListener("click", () => setExpanded(sidebar.hidden));
@@ -55,6 +57,38 @@ function setupSidebar() {
 
   toggle.hidden = false;
   setExpanded(!matchMedia("(max-width: 38rem)").matches);
+}
+
+function setupStatusPolling() {
+  const output = document.querySelector("#downloader-status");
+  const url = new URL("./status", api).href;
+  let request;
+  let timer;
+
+  return (active) => {
+    if (active === Boolean(request)) return;
+    if (!active) {
+      clearTimeout(timer);
+      request.abort();
+      request = null;
+      return;
+    }
+
+    request = new AbortController();
+    const { signal } = request;
+    async function refresh() {
+      try {
+        const { running } = await getJson(url, signal);
+        if (!signal.aborted) output.textContent = running ? "SCSD is running." : "SCSD is not running.";
+      } catch {
+        if (!signal.aborted) output.textContent = "Could not check downloader status.";
+      }
+      if (!signal.aborted) timer = setTimeout(refresh, 3000);
+    }
+
+    output.textContent = "Checking downloader status…";
+    refresh();
+  };
 }
 
 async function getJson(url, signal) {

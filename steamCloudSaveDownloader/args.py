@@ -81,6 +81,8 @@ class args:
             help="Preview and remove older local saves for the selected games, keeping the latest version of each file"
         )
 
+        self.parser.add_argument("-i", "--ipc", action="store_true", help=argparse.SUPPRESS)
+
     def convert_log_level(level:int):
         if (level == 0):
             return logging.ERROR

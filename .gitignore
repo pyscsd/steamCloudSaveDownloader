@@ -136,5 +136,7 @@ data/
 empty_cookie.txt
 invalid_cookies.txt
 scsd.conf
+.scsd-ipc.json
+.scsd-ipc-*.tmp
 docker_vol/
 .sentry/

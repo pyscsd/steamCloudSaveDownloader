@@ -15,4 +15,7 @@ fi
 
 echo "[run.sh] Config specified ${CONFIG}"
 export SCSD_DOCKER=1
-scsd -f "${CONFIG}" $@
+if [ -f /.scsd_web ]; then
+    set -- --ipc "$@"
+fi
+exec scsd -f "${CONFIG}" "$@"

@@ -21,7 +21,8 @@ VOLUME ["/data", "/config"]
 FROM downloader-runtime AS api
 
 RUN apk add --no-cache s6-overlay \
-    && pipx inject --global scsd 'scsd[web]'
+    && pipx inject --global scsd 'scsd[web]' \
+    && touch /.scsd_web
 
 COPY docker/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 COPY docker/user-bundles.d/ /etc/s6-overlay/user-bundles.d/

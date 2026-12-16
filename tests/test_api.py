@@ -1,8 +1,12 @@
 from datetime import UTC, datetime
+import subprocess
+import sys
+import time
 
 import pytest
 
 from steamCloudSaveDownloader.db import DB_FILENAME, db
+from steamCloudSaveDownloader.ipc import ENDPOINT_FILE
 from steamCloudSaveDownloader.storage import storage
 
 
@@ -24,6 +28,7 @@ def test_empty_backup_directory_is_not_created(tmp_path, backup_client):
     save_dir = tmp_path / "missing"
     with backup_client(save_dir) as client:
         assert client.get("/api/v1/apps").json() == []
+        assert client.get("/api/v1/status").json() == {"running": False}
         assert client.get("/api/v1/apps/10/files").status_code == 404
         page = client.get("/").text
         assert '<table id="games"' in page
@@ -33,6 +38,45 @@ def test_empty_backup_directory_is_not_created(tmp_path, backup_client):
         assert client.get("/openapi.json").status_code == 200
 
     assert not save_dir.exists()
+
+
+@pytest.mark.parametrize("abrupt", [False, True], ids=["normal-exit", "abrupt-exit"])
+def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, abrupt):
+    conf = tmp_path / "scsd.conf"
+    conf.write_text(f"[General]\nsave_dir = {tmp_path}\n", encoding="utf-8")
+    # Keep the real CLI waiting on stdin without contacting Steam.
+    script = (
+        "from steamCloudSaveDownloader import __main__ as cli\n"
+        "cli.main = lambda *_: input()\n"
+        "cli.__main__()\n"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", script, "-f", str(conf), "--ipc"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+    )
+    try:
+        with backup_client(tmp_path) as client:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and process.poll() is None:
+                response = client.get("/api/v1/status")
+                if response.json() == {"running": True}:
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("The active downloader did not publish its IPC status")
+
+            assert response.headers["cache-control"] == "no-store"
+            if abrupt:
+                process.kill()
+            _, stderr = process.communicate(None if abrupt else "done\n", timeout=10)
+            if not abrupt:
+                assert process.returncode == 0, stderr
+                assert not (tmp_path / ENDPOINT_FILE).exists()
+            assert client.get("/api/v1/status").json() == {"running": False}
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.communicate(timeout=10)
 
 
 def test_browse_and_download_existing_backups(tmp_path, backup_client):
