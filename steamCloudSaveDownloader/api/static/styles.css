@@ -15,12 +15,13 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
-main { max-width: 68rem; margin: 0 auto; padding: clamp(1rem, 5vw, 4rem); }
+main { max-width: 76rem; margin: 0 auto; padding: clamp(1rem, 5vw, 4rem); }
 header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.75rem; }
+.header-title { display: flex; align-items: center; gap: 0.75rem; min-inline-size: 0; }
 .header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem 1rem; }
-#theme-toggle { inline-size: 2.5rem; block-size: 2.5rem; padding: 0; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; cursor: pointer; }
-#theme-toggle:hover { background: var(--inset); }
-#theme-toggle svg { display: block; margin: auto; }
+#sidebar-toggle, #theme-toggle { flex: none; inline-size: 2.5rem; block-size: 2.5rem; padding: 0; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; cursor: pointer; }
+#sidebar-toggle:hover, #theme-toggle:hover { background: var(--inset); }
+#sidebar-toggle svg, #theme-toggle svg { display: block; margin: auto; }
 #theme-toggle svg > g { display: none; }
 :root:not([data-theme]) #theme-toggle .theme-icon-system,
 :root[data-theme="light"] #theme-toggle .theme-icon-light,
@@ -29,9 +30,17 @@ h1 { margin: 0; font-size: clamp(1.55rem, 4vw, 2.4rem); line-height: 1.15; }
 h2 { margin: 0; padding: 1rem 1.25rem; font-size: 1.18rem; }
 h3 { margin: 0 0 0.55rem; font-size: 0.93rem; }
 a { color: var(--link); text-underline-offset: 0.2em; }
-a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible, .view-panel:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
-.library { background: var(--surface); border: 1px solid var(--border); border-radius: 0.7rem; }
+.app-layout { display: flex; align-items: flex-start; gap: 1.25rem; }
+#sidebar { flex: 0 0 11rem; padding: 0.4rem; }
+#sidebar:not([hidden]) { display: grid; gap: 0.2rem; }
+#sidebar, .view-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 0.7rem; }
+.sidebar-tab { display: flex; align-items: center; gap: 0.65rem; min-block-size: 2.65rem; padding: 0.45rem 0.65rem; border: 0; border-radius: 0.4rem; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.sidebar-tab svg { flex: none; }
+.sidebar-tab:hover { background: var(--inset); }
+.sidebar-tab[aria-selected="true"] { background: var(--inset); color: var(--link); box-shadow: inset 0 0 0 1px var(--border); font-weight: 600; }
+.app-panels { flex: 1; min-inline-size: 0; }
 #game-search:not([hidden]) { display: flex; gap: 0.5rem; max-inline-size: 30rem; padding: 0 1.25rem 1rem; }
 #game-query, #clear-game-search { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
 #game-query { flex: 1; min-inline-size: 0; }
@@ -41,7 +50,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
 #clear-game-search:enabled:hover { background: var(--inset); }
 #clear-game-search:disabled { color: var(--muted); opacity: 0.65; }
 .message { margin: 0; line-height: 1.55; color: var(--muted); }
-.library > .message:not(:empty) { padding: 0 1.25rem 1rem; }
+.view-panel > .message:not(:empty) { padding: 0 1.25rem 1rem; }
 table { width: 100%; border-collapse: collapse; text-align: start; }
 th { text-align: start; }
 #games { table-layout: fixed; }
@@ -81,7 +90,9 @@ th { text-align: start; }
 .version-table tr:first-child td:first-child { font-weight: 600; }
 
 @media (max-width: 38rem) {
-  h2, #game-search:not([hidden]), #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
+  .app-layout { flex-direction: column; align-items: stretch; gap: 0.75rem; }
+  #sidebar { flex: none; }
+  h2, .view-panel > .message:not(:empty), #game-search:not([hidden]), #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
   #games > thead .app-id { width: 7.5rem; }
   .game-panel { padding-inline: 0.75rem; }
 }

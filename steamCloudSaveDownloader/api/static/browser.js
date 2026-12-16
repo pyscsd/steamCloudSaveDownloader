@@ -10,6 +10,53 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   timeStyle: "short",
 });
 
+function setupSidebar() {
+  const sidebar = document.querySelector("#sidebar");
+  const toggle = document.querySelector("#sidebar-toggle");
+  const tabs = Array.from(sidebar.querySelectorAll('[role="tab"]'));
+  const panels = tabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
+
+  function setExpanded(expanded) {
+    if (!expanded && sidebar.contains(document.activeElement)) toggle.focus();
+    sidebar.hidden = !expanded;
+    toggle.setAttribute("aria-expanded", String(expanded));
+    const label = expanded ? "Collapse sidebar" : "Expand sidebar";
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+  }
+
+  function selectTab(index) {
+    tabs.forEach((tab, tabIndex) => {
+      const selected = index === tabIndex;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      panels[tabIndex].hidden = !selected;
+    });
+  }
+
+  toggle.addEventListener("click", () => setExpanded(sidebar.hidden));
+  tabs.forEach((tab, index) => tab.addEventListener("click", () => selectTab(index)));
+  sidebar.addEventListener("keydown", (event) => {
+    const index = tabs.indexOf(event.target);
+    if (index === -1) return;
+
+    let next;
+    switch (event.key) {
+      case "ArrowUp": next = (index + tabs.length - 1) % tabs.length; break;
+      case "ArrowDown": next = (index + 1) % tabs.length; break;
+      case "Home": next = 0; break;
+      case "End": next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectTab(next);
+    tabs[next].focus();
+  });
+
+  toggle.hidden = false;
+  setExpanded(!matchMedia("(max-width: 38rem)").matches);
+}
+
 async function getJson(url, signal) {
   const response = await fetch(url, { signal, cache: "no-store" });
   if (!response.ok) {
@@ -211,4 +258,5 @@ async function loadGames() {
   }
 }
 
+setupSidebar();
 loadGames();
