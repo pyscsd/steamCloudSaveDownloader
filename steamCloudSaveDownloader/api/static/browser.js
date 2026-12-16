@@ -146,6 +146,51 @@ function renderGame(game) {
   return entry;
 }
 
+function setupGameSearch(games, rows) {
+  const search = document.querySelector("#game-search");
+  const input = document.querySelector("#game-query");
+  const clear = document.querySelector("#clear-game-search");
+  let fuse;
+
+  function filterGames() {
+    const query = input.value.trim().toLowerCase();
+    const matches = query && fuse ? new Set(fuse.search(query).map(({ refIndex }) => refIndex)) : null;
+    let hasMatches = false;
+    rows.forEach((row, index) => {
+      const matchesTitle = matches ? matches.has(index) : games[index].name.toLowerCase().includes(query);
+      row.hidden = !matchesTitle;
+      hasMatches ||= matchesTitle;
+    });
+
+    gamesTable.hidden = !hasMatches;
+    status.textContent = hasMatches ? "" : "No games match your search.";
+    clear.disabled = input.value === "";
+  }
+
+  input.addEventListener("input", filterGames);
+  clear.addEventListener("click", () => {
+    input.value = "";
+    input.focus();
+    filterGames();
+  });
+  search.hidden = false;
+  filterGames();
+
+  const fuseModule = document.querySelector("#fuse-module");
+  import(fuseModule.href).then(({ default: Fuse }) => {
+    fuse = new Fuse(games, {
+      keys: ["name"],
+      threshold: 0.4,
+      ignoreLocation: true,
+      ignoreDiacritics: true,
+      shouldSort: false,
+    });
+    filterGames();
+  }).catch(() => {
+    // Keep using substring matching if the CDN is unavailable.
+  });
+}
+
 async function loadGames() {
   try {
     const games = await getJson(api);
@@ -154,9 +199,13 @@ async function loadGames() {
       return;
     }
 
-    for (const game of games) gamesTable.tBodies[0].append(renderGame(game));
-    gamesTable.hidden = false;
-    status.hidden = true;
+    const rows = games.map((game) => {
+      const entry = renderGame(game);
+      const row = entry.querySelector(".game-row");
+      gamesTable.tBodies[0].append(entry);
+      return row;
+    });
+    setupGameSearch(games, rows);
   } catch (error) {
     status.textContent = `Could not load games. ${error.message}`;
   }

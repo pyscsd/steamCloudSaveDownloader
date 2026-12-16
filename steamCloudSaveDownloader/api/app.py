@@ -23,7 +23,11 @@ def create_app(save_dir: str | Path = Defaults["General"]["save_dir"][1]) -> Fas
             STATIC_DIR / "index.html",
             media_type="text/html",
             headers={
-                "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+                "Content-Security-Policy": (
+                    "default-src 'self'; "
+                    "script-src 'self' https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs; "
+                    "frame-ancestors 'none'; base-uri 'none'"
+                ),
             },
         )
 

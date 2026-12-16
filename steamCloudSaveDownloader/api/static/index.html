@@ -7,7 +7,9 @@
   <link rel="icon" type="image/jpeg" sizes="256x256" href="./assets/favicon.jpg">
   <script src="./assets/theme.js"></script>
   <link rel="stylesheet" href="./assets/styles.css">
-  <script src="./assets/browser.js" defer></script>
+  <link id="fuse-module" rel="modulepreload" href="https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs"
+        integrity="sha384-JcbM+6Eb6qkuZjvSv/CH04r0B5nEEX6FdTPGIy/IxkZDKOhVTm1oXZF6B1NaQhMr" crossorigin="anonymous">
+  <script type="module" src="./assets/browser.js"></script>
 </head>
 <body>
   <main>
@@ -34,6 +36,10 @@
     </header>
     <section class="library" aria-labelledby="games-title">
       <h2 id="games-title">Games</h2>
+      <div id="game-search" role="search" aria-label="Games" hidden>
+        <input id="game-query" type="search" aria-label="Search games" aria-controls="games" placeholder="Search games" autocomplete="off">
+        <button id="clear-game-search" type="button" aria-label="Clear game search" disabled>Clear</button>
+      </div>
       <p id="status" class="message" role="status">Loading games…</p>
       <table id="games" aria-labelledby="games-title" hidden>
         <thead>
