@@ -47,19 +47,24 @@ th { text-align: start; }
 
 .game-toggle { width: 100%; display: flex; align-items: center; gap: 0.8rem; min-height: 3.25rem; padding: 0.65rem 1.25rem; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .game-toggle:focus-visible { outline-offset: -3px; }
-.game-name, .file-name, .file-folder { overflow-wrap: anywhere; }
+.game-name, .save-name { overflow-wrap: anywhere; }
 .chevron { display: inline-block; flex: none; width: 0.48rem; height: 0.48rem; border-right: 2px solid; border-bottom: 2px solid; color: var(--link); transform: rotate(-45deg); }
-[aria-expanded="true"] > .chevron, .save-file[open] > summary > .chevron { transform: rotate(45deg); }
+[aria-expanded="true"] > .chevron, .save-tree details[open] > summary > .chevron { transform: rotate(45deg); }
 
 .game-details > td { padding: 0; background: var(--inset); }
 .game-panel { padding: 0.85rem 1.25rem 1rem 2.55rem; }
-.save-file { border: 1px solid var(--border); border-radius: 0.4rem; background: var(--surface); }
-.save-file + .save-file { margin-top: 0.45rem; }
-.save-file summary { display: grid; grid-template-columns: 0.6rem minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 0.65rem; min-height: 2.75rem; padding: 0.5rem 0.65rem; cursor: pointer; }
-.save-file summary::-webkit-details-marker { display: none; }
-.file-name { font-weight: 600; }
-.file-folder { color: var(--muted); font-size: 0.85rem; }
-.file-versions { padding: 0 0.65rem; }
+.save-tree { margin: 0; padding: 0; list-style: none; }
+.save-tree .save-tree { margin-inline-start: 0.75rem; padding-inline-start: clamp(0.25rem, 1.5vw, 0.85rem); border-inline-start: 1px solid var(--border); }
+.save-tree summary { display: grid; grid-template-columns: 0.6rem 1.125rem minmax(0, 1fr); align-items: center; gap: 0.55rem; min-height: 2.5rem; padding: 0.4rem 0.55rem; border-radius: 0.35rem; cursor: pointer; }
+.save-tree summary::-webkit-details-marker { display: none; }
+.save-tree summary:hover, .save-tree details[open] > summary { background: var(--surface); }
+.save-tree summary:focus-visible { outline-offset: -2px; }
+.save-icon { color: var(--muted); }
+.save-folder > summary .save-icon { color: var(--link); }
+.save-folder > summary .save-name { font-weight: 600; }
+.folder-open-icon, .save-folder[open] > summary .folder-closed-icon { display: none; }
+.save-folder[open] > summary .folder-open-icon { display: inline; }
+.file-versions { padding: 0.25rem 0.55rem 0.45rem; overflow-x: auto; }
 .file-versions .message { padding: 0.5rem 0 0.7rem; }
 .version-table th, .version-table td { padding: 0.6rem 0.4rem; border-top: 1px solid var(--border); font-size: 0.88rem; }
 .version-table th { color: var(--muted); }
@@ -70,6 +75,4 @@ th { text-align: start; }
   h2, #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
   #games > thead .app-id { width: 7.5rem; }
   .game-panel { padding-inline: 0.75rem; }
-  .save-file summary { grid-template-columns: 0.6rem minmax(0, 1fr); row-gap: 0.2rem; }
-  .file-folder { grid-column: 2; }
 }

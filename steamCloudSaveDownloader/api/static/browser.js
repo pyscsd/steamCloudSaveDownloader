@@ -1,6 +1,7 @@
 const api = new URL("./api/v1/apps", location.href).href;
 const gamesTable = document.querySelector("#games");
 const gameEntry = document.querySelector("#game-entry");
+const folderEntry = document.querySelector("#folder-entry");
 const fileEntry = document.querySelector("#file-entry");
 const versionList = document.querySelector("#version-list");
 const status = document.querySelector("#status");
@@ -70,9 +71,9 @@ function renderVersions(file, fileUrl) {
 }
 
 function renderFile(save, filesUrl) {
-  const details = fileEntry.content.firstElementChild.cloneNode(true);
-  details.querySelector(".file-name").textContent = save.filename;
-  details.querySelector(".file-folder").textContent = save.path || "Root folder";
+  const item = fileEntry.content.firstElementChild.cloneNode(true);
+  const details = item.firstElementChild;
+  details.querySelector(".save-name").textContent = save.filename;
 
   const fileUrl = `${filesUrl}/${save.file_id}`;
   const loadVersions = loadPanel(details.querySelector(".file-versions"), async (signal) => {
@@ -80,7 +81,38 @@ function renderFile(save, filesUrl) {
     return renderVersions(file, fileUrl);
   }, "backup versions");
   details.addEventListener("toggle", () => loadVersions(details.open));
-  return details;
+  return item;
+}
+
+function renderFolder(folder, filesUrl) {
+  const list = document.createElement("ul");
+  list.className = "save-tree";
+  list.setAttribute("role", "list");
+
+  for (const [name, child] of folder.folders) {
+    const item = folderEntry.content.firstElementChild.cloneNode(true);
+    item.querySelector(".save-name").textContent = name;
+    item.firstElementChild.append(renderFolder(child, filesUrl));
+    list.append(item);
+  }
+  for (const save of folder.files) list.append(renderFile(save, filesUrl));
+  return list;
+}
+
+function renderSaveTree(saves, filesUrl) {
+  const rootFolder = { folders: new Map(), files: [] };
+  for (const save of saves) {
+    let folder = rootFolder;
+    for (const name of save.path.split(/[\\/]/)) {
+      if (!name || name === ".") continue;
+      if (!folder.folders.has(name)) {
+        folder.folders.set(name, { folders: new Map(), files: [] });
+      }
+      folder = folder.folders.get(name);
+    }
+    folder.files.push(save);
+  }
+  return renderFolder(rootFolder, filesUrl);
 }
 
 function renderGame(game) {
@@ -101,8 +133,7 @@ function renderGame(game) {
     const content = document.createDocumentFragment();
     const heading = document.createElement("h3");
     heading.textContent = "Save files";
-    content.append(heading);
-    for (const save of saves) content.append(renderFile(save, filesUrl));
+    content.append(heading, renderSaveTree(saves, filesUrl));
     return content;
   }, "save files");
 
