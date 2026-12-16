@@ -1,5 +1,5 @@
 [build-system]
-requires = ['hatchling', 'hatch-requirements-txt', "hatch-vcs"]
+requires = ["hatchling", "hatch-requirements-txt>=0.3.0", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
@@ -15,18 +15,17 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
 ]
-dynamic = ["version", "dependencies"]
+dynamic = ["version", "dependencies", "optional-dependencies"]
 
 [tool.hatch.metadata.hooks.requirements_txt]
 files = ["requirements.txt"]
 
+[tool.hatch.metadata.hooks.requirements_txt.optional-dependencies]
+web = ["requirements-web.txt"]
 
 [project.urls]
 "Homepage" = "https://github.com/hhhhhojeihsu/steamCloudSaveDownloader"
 "Bug Tracker" = "https://github.com/hhhhhojeihsu/steamCloudSaveDownloader/issues"
-
-[project.optional-dependencies]
-web = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "wsproto>=1.2,<2"]
 
 [project.scripts]
 scsd = "steamCloudSaveDownloader.__main__:__main__"
