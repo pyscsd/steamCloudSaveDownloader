@@ -87,6 +87,76 @@ def test_downloader_status_rejects_cross_origin_websocket(tmp_path, backup_clien
         assert closed.value.code == 1008
 
 
+def test_downloader_reports_current_download_and_overall_progress(tmp_path, backup_client):
+    conf = tmp_path / "scsd.conf"
+    conf.write_text(f"[General]\nsave_dir = {tmp_path}\n[Target]\nmode = include\nlist = 20,30\n", encoding="utf-8")
+    script = """
+from datetime import datetime
+from types import SimpleNamespace
+from steamCloudSaveDownloader import __main__ as cli
+
+class SteamFixture:
+    def __init__(self, *_):
+        pass
+
+    def get_list(self):
+        return [
+            {'app_id': 10, 'name': 'Ignored', 'link': 'ignored'},
+            {'app_id': 20, 'name': 'First game', 'link': 'slot.sav'},
+            {'app_id': 30, 'name': 'Second game', 'link': 'settings.sav'},
+        ]
+
+    def get_game_save(self, link):
+        assert link != 'ignored'
+        return [{'filename': link, 'path': 'profile', 'time': datetime(2025, 1, 1), 'link': link}]
+
+    def download_game_save(self, link, destination, mtime):
+        input()
+        with open(destination, 'wb') as save:
+            save.write(b'fake save')
+
+cli.auth = lambda *_: SimpleNamespace(refresh_session=lambda: None, get_session_path=lambda: '')
+cli.web.web = SteamFixture
+cli.notifier.create_instance = lambda *_, **__: SimpleNamespace(send=lambda *_: input() or True)
+cli.__main__()
+"""
+
+    with ThreadPoolExecutor(max_workers=1) as reader, backup_client(tmp_path) as client:
+        with client.websocket_connect("ws://scsd.test/api/v1/status") as status:
+            assert reader.submit(status.receive_json).result(timeout=10) == {"running": False}
+            process = subprocess.Popen(
+                [sys.executable, "-c", script, "-f", str(conf), "--ipc"],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                for completed, game, file in [(0, "First game", "slot.sav"), (1, "Second game", "settings.sav"), (2, None, None)]:
+                    expected = {
+                        "total_games": 2, "completed_games": completed,
+                        "current_game": game, "current_file": file,
+                    }
+                    for _ in range(12):
+                        event = reader.submit(status.receive_json).result(timeout=10)
+                        assert event["running"]
+                        if event.get("progress") == expected:
+                            break
+                    else:
+                        pytest.fail(f"Did not receive progress {expected}")
+
+                    if completed == 1:
+                        with client.websocket_connect("ws://scsd.test/api/v1/status") as reopened:
+                            assert reader.submit(reopened.receive_json).result(timeout=10) == event
+                    process.stdin.write("continue\n")
+                    process.stdin.flush()
+
+                _, stderr = process.communicate(timeout=10)
+                assert process.returncode == 0, stderr
+                assert reader.submit(status.receive_json).result(timeout=10) == {"running": False}
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate(timeout=10)
+
+
 def test_browse_and_download_existing_backups(tmp_path, backup_client):
     save_dir = tmp_path / "saves & backups"
     save_dir.mkdir()

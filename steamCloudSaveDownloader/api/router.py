@@ -1,7 +1,6 @@
-import asyncio
 import sqlite3
 import stat
-from contextlib import closing, contextmanager
+from contextlib import aclosing, closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -14,7 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..db import DB_FILENAME
-from ..ipc import is_running, open_status_socket
+from ..ipc import is_running, watch_status
 from ..storage import storage
 
 
@@ -114,28 +113,9 @@ def downloader_status(request: Request, response: Response) -> DownloaderStatus:
 
 
 async def _send_downloader_updates(websocket: WebSocket) -> None:
-    save_dir = websocket.app.state.save_dir
-    loop = asyncio.get_running_loop()
-    reported_stopped = False
-    while True:
-        connection = await asyncio.to_thread(open_status_socket, save_dir)
-        if connection is None:
-            if not reported_stopped:
-                await websocket.send_json({"running": False})
-                reported_stopped = True
-            await asyncio.sleep(0.5)
-            continue
-
-        with connection:
-            connection.setblocking(False)
-            await websocket.send_json({"running": True})
-            try:
-                # The manager sends no data on this connection. EOF signals its exit.
-                await loop.sock_recv(connection, 1)
-            except OSError:
-                pass
-        await websocket.send_json({"running": False})
-        reported_stopped = True
+    async with aclosing(watch_status(websocket.app.state.save_dir)) as updates:
+        async for update in updates:
+            await websocket.send_json(update)
 
 
 @router.websocket("/status")

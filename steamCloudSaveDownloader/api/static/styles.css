@@ -51,6 +51,14 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
 #clear-game-search:disabled { color: var(--muted); opacity: 0.65; }
 .message { margin: 0; line-height: 1.55; color: var(--muted); }
 .view-panel > .message:not(:empty) { padding: 0 1.25rem 1rem; }
+.run-progress { padding: 1rem 1.25rem; border-block-start: 1px solid var(--border); }
+.progress-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin-block-end: 0.45rem; }
+.progress-heading label { font-weight: 600; }
+#overall-progress { display: block; inline-size: 100%; block-size: 0.85rem; accent-color: var(--link); }
+.run-activity { margin: 1rem 0 0; }
+.run-activity > div:not([hidden]) { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.5rem; padding-block: 0.25rem; }
+.run-activity dt { color: var(--muted); }
+.run-activity dd { margin: 0; overflow-wrap: anywhere; }
 table { width: 100%; border-collapse: collapse; text-align: start; }
 th { text-align: start; }
 #games { table-layout: fixed; }
@@ -92,7 +100,7 @@ th { text-align: start; }
 @media (max-width: 38rem) {
   .app-layout { flex-direction: column; align-items: stretch; gap: 0.75rem; }
   #sidebar { flex: none; }
-  h2, .view-panel > .message:not(:empty), #game-search:not([hidden]), #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
+  h2, .view-panel > .message:not(:empty), .run-progress, #game-search:not([hidden]), #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
   #games > thead .app-id { width: 7.5rem; }
   .game-panel { padding-inline: 0.75rem; }
 }

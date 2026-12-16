@@ -75,6 +75,23 @@
         <section id="status-panel" class="view-panel" role="tabpanel" aria-labelledby="status-tab" tabindex="0">
           <h2>Status</h2>
           <p id="downloader-status" class="message" role="status">Checking downloader status…</p>
+          <div id="run-progress" class="run-progress" hidden>
+            <div class="progress-heading">
+              <label for="overall-progress">Overall progress</label>
+              <span id="progress-count" class="message"></span>
+            </div>
+            <progress id="overall-progress" max="1" value="0" aria-describedby="progress-count"></progress>
+            <dl id="run-activity" class="run-activity" hidden>
+              <div>
+                <dt>Current game</dt>
+                <dd id="current-game"></dd>
+              </div>
+              <div id="file-activity" hidden>
+                <dt>Downloading</dt>
+                <dd id="current-file"></dd>
+              </div>
+            </dl>
+          </div>
         </section>
         <section id="files-panel" class="view-panel" role="tabpanel" aria-labelledby="files-tab" tabindex="0" hidden>
           <h2 id="games-title">Games</h2>

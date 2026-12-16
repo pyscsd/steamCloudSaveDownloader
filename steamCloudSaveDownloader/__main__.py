@@ -348,7 +348,7 @@ def main(parsed_args, notifier_):
 
     current_game_index = 1
 
-    for game in game_list:
+    for game, web_ in ipc.DownloadProgress(game_list, web_, target_count):
         if db_.is_requests_limit_exceed():
             raise err.err(err.err_enum.REQUESTS_LIMIT_EXCEED)
         if not should_process_appid(parsed_args['Target'], game['app_id']):

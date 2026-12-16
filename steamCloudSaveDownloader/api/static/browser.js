@@ -71,24 +71,47 @@ function setupSidebar() {
 
 function setupStatusUpdates() {
   const output = document.querySelector("#downloader-status");
+  const runProgress = document.querySelector("#run-progress");
+  const progressBar = document.querySelector("#overall-progress");
+  const progressCount = document.querySelector("#progress-count");
+  const activity = document.querySelector("#run-activity");
+  const game = document.querySelector("#current-game");
+  const file = document.querySelector("#current-file");
+  const fileActivity = document.querySelector("#file-activity");
   const url = new URL("./status", api);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   let active = false;
   let socket;
   let retry;
 
+  function showProgress(progress) {
+    runProgress.hidden = !progress;
+    if (!progress) return;
+
+    const { completed_games, total_games, current_game, current_file } = progress;
+    progressBar.max = total_games || 1;
+    progressBar.value = total_games ? completed_games : 1;
+    progressCount.textContent = total_games ? `${completed_games} of ${total_games} games processed` : "No games to process.";
+    activity.hidden = !current_game;
+    game.textContent = current_game ?? "";
+    fileActivity.hidden = !current_file;
+    file.textContent = current_file ?? "";
+  }
+
   function connect() {
     const connection = new WebSocket(url);
     socket = connection;
     connection.addEventListener("message", (event) => {
       if (socket !== connection) return;
-      const { running } = JSON.parse(event.data);
+      const { running, progress } = JSON.parse(event.data);
       output.textContent = running ? "SCSD is running." : "SCSD is not running.";
+      showProgress(running ? progress : null);
     });
     connection.addEventListener("close", () => {
       if (socket !== connection) return;
       socket = null;
       output.textContent = "Reconnecting to downloader status…";
+      showProgress(null);
       retry = setTimeout(connect, 2000);
     });
   }
@@ -98,6 +121,7 @@ function setupStatusUpdates() {
     active = visible;
     if (active) {
       output.textContent = "Checking downloader status…";
+      showProgress(null);
       connect();
     } else {
       clearTimeout(retry);
