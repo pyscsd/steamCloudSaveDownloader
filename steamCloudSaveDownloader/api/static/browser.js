@@ -4,7 +4,7 @@ const gameEntry = document.querySelector("#game-entry");
 const folderEntry = document.querySelector("#folder-entry");
 const fileEntry = document.querySelector("#file-entry");
 const versionList = document.querySelector("#version-list");
-const status = document.querySelector("#status");
+const status = document.querySelector("#games-status");
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
@@ -15,6 +15,7 @@ function setupSidebar() {
   const toggle = document.querySelector("#sidebar-toggle");
   const tabs = Array.from(sidebar.querySelectorAll('[role="tab"]'));
   const panels = tabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
+  const tabHashes = tabs.map((tab) => `#${tab.id.replace(/-tab$/, "")}`);
   const watchStatus = setupStatusUpdates();
 
   function setExpanded(expanded) {
@@ -36,8 +37,15 @@ function setupSidebar() {
     watchStatus(tabs[index].id === "status-tab");
   }
 
+  function selectTabFromHash() {
+    const index = tabHashes.indexOf(location.hash);
+    selectTab(index === -1 ? 0 : index);
+  }
+
   toggle.addEventListener("click", () => setExpanded(sidebar.hidden));
-  tabs.forEach((tab, index) => tab.addEventListener("click", () => selectTab(index)));
+  tabs.forEach((tab, index) => tab.addEventListener("click", () => {
+    location.hash = tabHashes[index];
+  }));
   sidebar.addEventListener("keydown", (event) => {
     const index = tabs.indexOf(event.target);
     if (index === -1) return;
@@ -51,12 +59,14 @@ function setupSidebar() {
       default: return;
     }
     event.preventDefault();
-    selectTab(next);
+    location.hash = tabHashes[next];
     tabs[next].focus();
   });
 
   toggle.hidden = false;
   setExpanded(!matchMedia("(max-width: 38rem)").matches);
+  window.addEventListener("hashchange", selectTabFromHash);
+  selectTabFromHash();
 }
 
 function setupStatusUpdates() {

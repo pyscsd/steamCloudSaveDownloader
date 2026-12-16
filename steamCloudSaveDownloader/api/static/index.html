@@ -44,17 +44,17 @@
     </header>
     <div class="app-layout">
       <div id="sidebar" role="tablist" aria-label="Sections" aria-orientation="vertical" hidden>
-        <button id="files-tab" class="sidebar-tab" type="button" role="tab" aria-controls="files-panel" aria-selected="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-          </svg>
-          Files
-        </button>
-        <button id="status-tab" class="sidebar-tab" type="button" role="tab" aria-controls="status-panel" aria-selected="false" tabindex="-1">
+        <button id="status-tab" class="sidebar-tab" type="button" role="tab" aria-controls="status-panel" aria-selected="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 12h4l2-6 4 12 2-6h6" />
           </svg>
           Status
+        </button>
+        <button id="files-tab" class="sidebar-tab" type="button" role="tab" aria-controls="files-panel" aria-selected="false" tabindex="-1">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+          </svg>
+          Files
         </button>
         <button id="settings-tab" class="sidebar-tab" type="button" role="tab" aria-controls="settings-panel" aria-selected="false" tabindex="-1">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -72,23 +72,23 @@
         </button>
       </div>
       <div class="app-panels">
-        <section id="files-panel" class="view-panel" role="tabpanel" aria-labelledby="files-tab" tabindex="0">
+        <section id="status-panel" class="view-panel" role="tabpanel" aria-labelledby="status-tab" tabindex="0">
+          <h2>Status</h2>
+          <p id="downloader-status" class="message" role="status">Checking downloader status…</p>
+        </section>
+        <section id="files-panel" class="view-panel" role="tabpanel" aria-labelledby="files-tab" tabindex="0" hidden>
           <h2 id="games-title">Games</h2>
           <div id="game-search" role="search" aria-label="Games" hidden>
             <input id="game-query" type="search" aria-label="Search games" aria-controls="games" placeholder="Search games" autocomplete="off">
             <button id="clear-game-search" type="button" aria-label="Clear game search" disabled>Clear</button>
           </div>
-          <p id="status" class="message" role="status">Loading games…</p>
+          <p id="games-status" class="message" role="status">Loading games…</p>
           <table id="games" aria-labelledby="games-title" hidden>
             <thead>
               <tr><th scope="col">Game</th><th scope="col" class="app-id">App ID</th></tr>
             </thead>
             <tbody></tbody>
           </table>
-        </section>
-        <section id="status-panel" class="view-panel" role="tabpanel" aria-labelledby="status-tab" tabindex="0" hidden>
-          <h2>Status</h2>
-          <p id="downloader-status" class="message" role="status">Checking downloader status…</p>
         </section>
         <section id="settings-panel" class="view-panel" role="tabpanel" aria-labelledby="settings-tab" tabindex="0" hidden>
           <h2>Settings</h2>
