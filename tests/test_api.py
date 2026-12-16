@@ -32,6 +32,7 @@ def test_empty_backup_directory_is_not_created(tmp_path, backup_client):
     with backup_client(save_dir) as client:
         assert client.get("/api/v1/apps").json() == []
         assert client.get("/api/v1/status").json() == {"running": False}
+        assert client.get("/api/v1/logs").json() == []
         assert client.get("/api/v1/apps/10/files").status_code == 404
         page = client.get("/").text
         assert '<table id="games"' in page
@@ -41,6 +42,66 @@ def test_empty_backup_directory_is_not_created(tmp_path, backup_client):
         assert client.get("/openapi.json").status_code == 200
 
     assert not save_dir.exists()
+
+
+def test_list_and_read_logs(tmp_path, backup_client):
+    for name in ["scsd.log", "scsd.log.10", "scsd.log.2", "scsd.log.0", "scsd.log.config", "other.log"]:
+        (tmp_path / name).write_bytes(f"Contents of {name}\n".encode())
+    (tmp_path / "scsd.log.3").mkdir()
+
+    with backup_client(tmp_path) as client:
+        response = client.get("/api/v1/logs")
+        assert response.json() == ["scsd.log", "scsd.log.0", "scsd.log.2", "scsd.log.10"]
+        assert response.headers["cache-control"] == "no-store"
+        response = client.get("/api/v1/logs/scsd.log.0")
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()["text"] == "Contents of scsd.log.0\n"
+        for name in ["scsd.log.3", "scsd.log.config", "other.log", "..%2Fscsd.log"]:
+            assert client.get(f"/api/v1/logs/{name}").status_code == 404
+
+
+def test_log_tail_follows_appends_rotation_and_truncation(tmp_path, backup_client):
+    log = tmp_path / "scsd.log"
+    log.write_bytes(b"first\n")
+    url = "/api/v1/logs/scsd.log"
+
+    def follow(client, chunk):
+        return client.get(url, params={"file_id": chunk["file_id"], "offset": chunk["offset"]}).json()
+
+    with backup_client(tmp_path) as client:
+        first = client.get(url).json()
+        assert first["text"] == "first\n" and first["reset"] is True
+        assert follow(client, first)["text"] == ""
+
+        with log.open("ab") as output:
+            output.write(b"appended\n")
+        appended = follow(client, first)
+        assert appended["text"] == "appended\n" and appended["reset"] is False
+
+        log.rename(tmp_path / "scsd.log.1")
+        log.write_bytes(b"new file after rotation\n")
+        rotated = follow(client, appended)
+        assert rotated["text"] == "new file after rotation\n" and rotated["reset"] is True
+        assert client.get("/api/v1/logs").json() == ["scsd.log", "scsd.log.1"]
+
+        log.write_bytes(b"short\n")
+        truncated = follow(client, rotated)
+        assert truncated["text"] == "short\n" and truncated["reset"] is True
+
+
+def test_log_chunks_preserve_multibyte_characters(tmp_path, backup_client, monkeypatch):
+    from steamCloudSaveDownloader.api import logs
+
+    monkeypatch.setattr(logs, "LOG_CHUNK_SIZE", 5)
+    monkeypatch.setattr(logs.locale, "getpreferredencoding", lambda _: "utf-8")
+    (tmp_path / "scsd.log").write_bytes("abc貓\n".encode())
+    url = "/api/v1/logs/scsd.log"
+
+    with backup_client(tmp_path) as client:
+        first = client.get(url).json()
+        assert first["text"] == "abc" and first["offset"] == 3 and first["more"] is True
+        second = client.get(url, params={"file_id": first["file_id"], "offset": first["offset"]}).json()
+        assert second["text"] == "貓\n" and second["reset"] is False and second["more"] is False
 
 
 @pytest.mark.parametrize(

@@ -114,7 +114,13 @@
         </section>
         <section id="logs-panel" class="view-panel" role="tabpanel" aria-labelledby="logs-tab" tabindex="0" hidden>
           <h2>Logs</h2>
-          <p class="message">Under construction.</p>
+          <div class="log-controls">
+            <label for="log-file">Log file</label>
+            <select id="log-file" disabled></select>
+            <label class="log-refresh"><input id="log-auto-refresh" type="checkbox"> Auto-refresh</label>
+          </div>
+          <p id="logs-status" class="message" role="status">Loading logs…</p>
+          <pre id="log-contents" tabindex="0" aria-label="Log contents" hidden></pre>
         </section>
       </div>
     </div>

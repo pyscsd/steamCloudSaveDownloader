@@ -30,7 +30,7 @@ h1 { margin: 0; font-size: clamp(1.55rem, 4vw, 2.4rem); line-height: 1.15; }
 h2 { margin: 0; padding: 1rem 1.25rem; font-size: 1.18rem; }
 h3 { margin: 0 0 0.55rem; font-size: 0.93rem; }
 a { color: var(--link); text-underline-offset: 0.2em; }
-a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible, .view-panel:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, .view-panel:focus-visible, #log-contents:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
 .app-layout { display: flex; align-items: flex-start; gap: 1.25rem; }
 #sidebar { flex: 0 0 11rem; padding: 0.4rem; }
@@ -51,6 +51,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
 #clear-game-search:disabled { color: var(--muted); opacity: 0.65; }
 .message { margin: 0; line-height: 1.55; color: var(--muted); }
 .view-panel > .message:not(:empty) { padding: 0 1.25rem 1rem; }
+.log-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0 1.25rem 1rem; }
+#log-file { max-inline-size: 100%; padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
+.log-refresh { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+#log-auto-refresh { accent-color: var(--link); }
+#log-contents { max-block-size: 65vh; margin: 0 1.25rem 1.25rem; padding: 0.85rem; overflow: auto; border: 1px solid var(--border); border-radius: 0.4rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .run-progress { padding: 1rem 1.25rem; border-block-start: 1px solid var(--border); }
 .progress-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin-block-end: 0.45rem; }
 .progress-heading label { font-weight: 600; }

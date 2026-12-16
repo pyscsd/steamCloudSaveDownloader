@@ -1,3 +1,5 @@
+import { setupLogViewer } from "./logs.js";
+
 const api = new URL("./api/v1/apps", location.href).href;
 const gamesTable = document.querySelector("#games");
 const gameEntry = document.querySelector("#game-entry");
@@ -17,6 +19,7 @@ function setupSidebar() {
   const panels = tabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
   const tabHashes = tabs.map((tab) => `#${tab.id.replace(/-tab$/, "")}`);
   const watchStatus = setupStatusUpdates();
+  const watchLogs = setupLogViewer(new URL("./logs", api), getJson);
 
   function setExpanded(expanded) {
     if (!expanded && sidebar.contains(document.activeElement)) toggle.focus();
@@ -35,6 +38,7 @@ function setupSidebar() {
       panels[tabIndex].hidden = !selected;
     });
     watchStatus(tabs[index].id === "status-tab");
+    watchLogs(tabs[index].id === "logs-tab");
   }
 
   function selectTabFromHash() {
