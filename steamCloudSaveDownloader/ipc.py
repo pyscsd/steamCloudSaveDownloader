@@ -3,8 +3,9 @@ import json
 import logging
 import os
 import secrets
-from contextlib import contextmanager
+from contextlib import aclosing, contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from multiprocessing import AuthenticationError, get_context
 from multiprocessing.connection import Client, Connection
 from multiprocessing.managers import BaseManager, RemoteError
@@ -158,10 +159,18 @@ def serve(save_dir: str | Path):
             manager.shutdown()
 
 
-def _read_endpoint(save_dir: str | Path) -> tuple[tuple[str, int], bytes] | None:
+@dataclass(frozen=True)
+class _Endpoint:
+    pid: int
+    address: tuple[str, int]
+    authkey: bytes
+
+
+def _read_endpoint(save_dir: str | Path) -> _Endpoint | None:
     try:
         details = json.loads((Path(save_dir) / ENDPOINT_FILE).read_text(encoding="utf-8"))
-        if psutil.Process(details["pid"]).create_time() != details["started"]:
+        process = psutil.Process(details["pid"])
+        if process.create_time() != details["started"]:
             return None
         port = details["port"]
         authkey = bytes.fromhex(details["authkey"])
@@ -169,27 +178,22 @@ def _read_endpoint(save_dir: str | Path) -> tuple[tuple[str, int], bytes] | None
         return None
     if not isinstance(port, int) or not 1 <= port <= 65535 or len(authkey) != 32:
         return None
-    return (LOCALHOST, port), authkey
+    return _Endpoint(process.pid, (LOCALHOST, port), authkey)
 
 
 def is_running(save_dir: str | Path) -> bool:
     endpoint = _read_endpoint(save_dir)
     if endpoint is None:
         return False
-    address, authkey = endpoint
     try:
-        BaseManager(address=address, authkey=authkey, serializer="xmlrpclib").connect()
+        BaseManager(address=endpoint.address, authkey=endpoint.authkey, serializer="xmlrpclib").connect()
     except _CONNECTION_ERRORS:
         return False
     return True
 
 
-def _connect_progress(save_dir: str | Path):
-    endpoint = _read_endpoint(save_dir)
-    if endpoint is None:
-        return None
-    address, authkey = endpoint
-    manager = _StatusManager(address=address, authkey=authkey, serializer="xmlrpclib")
+def _connect_progress(endpoint: _Endpoint):
+    manager = _StatusManager(address=endpoint.address, authkey=endpoint.authkey, serializer="xmlrpclib")
     try:
         manager.connect()
         return manager.progress()
@@ -197,13 +201,9 @@ def _connect_progress(save_dir: str | Path):
         return None
 
 
-def open_status_socket(save_dir: str | Path) -> socket | None:
-    endpoint = _read_endpoint(save_dir)
-    if endpoint is None:
-        return None
-    address, authkey = endpoint
+def _open_status_socket(endpoint: _Endpoint) -> socket | None:
     try:
-        with Client(address, authkey=authkey) as connection:
+        with Client(endpoint.address, authkey=endpoint.authkey) as connection:
             # The authenticated manager connection stays open until either side exits.
             borrowed = socket(fileno=connection.fileno())
             try:
@@ -214,7 +214,21 @@ def open_status_socket(save_dir: str | Path) -> socket | None:
         return None
 
 
-async def _progress_updates(progress):
+async def _watch_endpoint(endpoint: _Endpoint):
+    progress = await asyncio.to_thread(_connect_progress, endpoint)
+    if progress is None:
+        # Older downloader processes provide only a liveness connection.
+        connection = await asyncio.to_thread(_open_status_socket, endpoint)
+        if connection is not None:
+            with connection:
+                connection.setblocking(False)
+                yield {"running": True, "pid": endpoint.pid}
+                try:
+                    await asyncio.get_running_loop().sock_recv(connection, 1)
+                except OSError:
+                    pass
+        return
+
     revision = -1
     while True:
         try:
@@ -223,32 +237,18 @@ async def _progress_updates(progress):
             return
         if latest != revision:
             revision = latest
-            update = {"running": True}
+            update = {"running": True, "pid": endpoint.pid}
             if snapshot is not None:
                 update["progress"] = snapshot
             yield update
 
 
 async def watch_status(save_dir: str | Path):
-    loop = asyncio.get_running_loop()
     while True:
-        progress = await asyncio.to_thread(_connect_progress, save_dir)
-        if progress is not None:
-            async for update in _progress_updates(progress):
-                yield update
-        else:
-            connection = await asyncio.to_thread(open_status_socket, save_dir)
-            if connection is None:
-                yield {"running": False}
-                await asyncio.sleep(0.5)
-                continue
-
-            # Older downloader processes provide only a liveness connection.
-            with connection:
-                connection.setblocking(False)
-                yield {"running": True}
-                try:
-                    await loop.sock_recv(connection, 1)
-                except OSError:
-                    pass
+        endpoint = await asyncio.to_thread(_read_endpoint, save_dir)
+        if endpoint is not None:
+            async with aclosing(_watch_endpoint(endpoint)) as updates:
+                async for update in updates:
+                    yield update
         yield {"running": False}
+        await asyncio.sleep(0.5)

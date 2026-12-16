@@ -105,8 +105,9 @@ function setupStatusUpdates() {
     socket = connection;
     connection.addEventListener("message", (event) => {
       if (socket !== connection) return;
-      const { running, progress, next_run_at } = JSON.parse(event.data);
-      output.textContent = running ? "SCSD is running." : "SCSD is not running.";
+      const { running, pid, progress, next_run_at } = JSON.parse(event.data);
+      const processLabel = pid == null ? "SCSD" : `SCSD (PID ${pid})`;
+      output.textContent = running ? `${processLabel} is running.` : "SCSD is not running.";
       nextRun.hidden = running || !next_run_at;
       if (!nextRun.hidden) {
         nextRunTime.dateTime = next_run_at;

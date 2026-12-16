@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import subprocess
 import sys
 
+import psutil
 import pytest
 
 from steamCloudSaveDownloader.db import DB_FILENAME, db
@@ -93,7 +94,9 @@ def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, monkeyp
     conf.write_text(f"[General]\nsave_dir = {tmp_path}\n", encoding="utf-8")
     # Keep the real CLI waiting on stdin without contacting Steam.
     script = (
+        "import os\n"
         "from steamCloudSaveDownloader import __main__ as cli\n"
+        "print(os.getpid(), flush=True)\n"
         "cli.main = lambda *_: input()\n"
         "cli.__main__()\n"
     )
@@ -102,16 +105,18 @@ def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, monkeyp
             assert reader.submit(status.receive_json).result(timeout=10) == idle_status
             process = subprocess.Popen(
                 [sys.executable, "-c", script, "-f", str(conf), "--ipc"],
-                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             )
             try:
-                assert reader.submit(status.receive_json).result(timeout=10) == {"running": True}
+                # Windows virtualenv launchers can run Python in a child process.
+                downloader_pid = int(reader.submit(process.stdout.readline).result(timeout=10))
+                assert reader.submit(status.receive_json).result(timeout=10) == {"running": True, "pid": downloader_pid}
                 response = client.get("/api/v1/status")
                 assert response.json() == {"running": True}
                 assert response.headers["cache-control"] == "no-store"
 
                 if abrupt:
-                    process.kill()
+                    psutil.Process(downloader_pid).kill()
                 _, stderr = process.communicate(None if abrupt else "done\n", timeout=10)
                 if not abrupt:
                     assert process.returncode == 0, stderr
@@ -141,6 +146,7 @@ def test_downloader_reports_current_download_and_overall_progress(tmp_path, back
     conf.write_text(f"[General]\nsave_dir = {tmp_path}\n[Target]\nmode = include\nlist = 20,30\n", encoding="utf-8")
     script = """
 from datetime import datetime
+import os
 from types import SimpleNamespace
 from steamCloudSaveDownloader import __main__ as cli
 
@@ -167,6 +173,7 @@ class SteamFixture:
 cli.auth = lambda *_: SimpleNamespace(refresh_session=lambda: None, get_session_path=lambda: '')
 cli.web.web = SteamFixture
 cli.notifier.create_instance = lambda *_, **__: SimpleNamespace(send=lambda *_: input() or True)
+print(os.getpid(), flush=True)
 cli.__main__()
 """
 
@@ -175,9 +182,10 @@ cli.__main__()
             assert reader.submit(status.receive_json).result(timeout=10) == {"running": False}
             process = subprocess.Popen(
                 [sys.executable, "-c", script, "-f", str(conf), "--ipc"],
-                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             )
             try:
+                downloader_pid = int(reader.submit(process.stdout.readline).result(timeout=10))
                 for completed, game, file in [(0, "First game", "slot.sav"), (1, "Second game", "settings.sav"), (2, None, None)]:
                     expected = {
                         "total_games": 2, "completed_games": completed,
@@ -186,6 +194,7 @@ cli.__main__()
                     for _ in range(12):
                         event = reader.submit(status.receive_json).result(timeout=10)
                         assert event["running"]
+                        assert event["pid"] == downloader_pid
                         if event.get("progress") == expected:
                             break
                     else:
