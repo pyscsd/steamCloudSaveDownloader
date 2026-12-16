@@ -231,7 +231,6 @@ async def _progress_updates(progress):
 
 async def watch_status(save_dir: str | Path):
     loop = asyncio.get_running_loop()
-    reported_stopped = False
     while True:
         progress = await asyncio.to_thread(_connect_progress, save_dir)
         if progress is not None:
@@ -240,9 +239,7 @@ async def watch_status(save_dir: str | Path):
         else:
             connection = await asyncio.to_thread(open_status_socket, save_dir)
             if connection is None:
-                if not reported_stopped:
-                    yield {"running": False}
-                    reported_stopped = True
+                yield {"running": False}
                 await asyncio.sleep(0.5)
                 continue
 
@@ -255,4 +252,3 @@ async def watch_status(save_dir: str | Path):
                 except OSError:
                     pass
         yield {"running": False}
-        reported_stopped = True

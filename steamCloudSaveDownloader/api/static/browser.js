@@ -71,6 +71,8 @@ function setupSidebar() {
 
 function setupStatusUpdates() {
   const output = document.querySelector("#downloader-status");
+  const nextRun = document.querySelector("#next-run");
+  const nextRunTime = document.querySelector("#next-run-time");
   const runProgress = document.querySelector("#run-progress");
   const progressBar = document.querySelector("#overall-progress");
   const progressCount = document.querySelector("#progress-count");
@@ -103,14 +105,20 @@ function setupStatusUpdates() {
     socket = connection;
     connection.addEventListener("message", (event) => {
       if (socket !== connection) return;
-      const { running, progress } = JSON.parse(event.data);
+      const { running, progress, next_run_at } = JSON.parse(event.data);
       output.textContent = running ? "SCSD is running." : "SCSD is not running.";
+      nextRun.hidden = running || !next_run_at;
+      if (!nextRun.hidden) {
+        nextRunTime.dateTime = next_run_at;
+        nextRunTime.textContent = dateFormat.format(new Date(next_run_at));
+      }
       showProgress(running ? progress : null);
     });
     connection.addEventListener("close", () => {
       if (socket !== connection) return;
       socket = null;
       output.textContent = "Reconnecting to downloader status…";
+      nextRun.hidden = true;
       showProgress(null);
       retry = setTimeout(connect, 2000);
     });
@@ -121,6 +129,7 @@ function setupStatusUpdates() {
     active = visible;
     if (active) {
       output.textContent = "Checking downloader status…";
+      nextRun.hidden = true;
       showProgress(null);
       connect();
     } else {

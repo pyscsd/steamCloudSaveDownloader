@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from ..db import DB_FILENAME
 from ..ipc import is_running, watch_status
 from ..storage import storage
+from .schedule import next_scheduled_run
 
 
 router = APIRouter(tags=["Backups"])
@@ -31,6 +32,7 @@ class SteamApp(BaseModel):
 
 class DownloaderStatus(BaseModel):
     running: bool
+    next_run_at: datetime | None = None
 
 
 class SaveFile(BaseModel):
@@ -106,16 +108,22 @@ def _get_download(save_dir: Path, file: sqlite3.Row, version: int) -> FileRespon
     )
 
 
-@router.get("/status")
+@router.get("/status", response_model_exclude_none=True)
 def downloader_status(request: Request, response: Response) -> DownloaderStatus:
     response.headers["Cache-Control"] = "no-store"
-    return DownloaderStatus(running=is_running(request.app.state.save_dir))
+    running = is_running(request.app.state.save_dir)
+    return DownloaderStatus(running=running, next_run_at=None if running else next_scheduled_run())
 
 
 async def _send_downloader_updates(websocket: WebSocket) -> None:
+    previous = None
     async with aclosing(watch_status(websocket.app.state.save_dir)) as updates:
         async for update in updates:
-            await websocket.send_json(update)
+            if not update["running"] and (next_run := next_scheduled_run()) is not None:
+                update = {**update, "next_run_at": next_run.isoformat()}
+            if update != previous:
+                await websocket.send_json(update)
+                previous = update
 
 
 @router.websocket("/status")

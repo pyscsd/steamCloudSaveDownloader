@@ -11,12 +11,14 @@ from steamCloudSaveDownloader.storage import storage
 
 
 @pytest.fixture
-def backup_client():
+def backup_client(monkeypatch):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
 
     from steamCloudSaveDownloader.api.app import create_app
+
+    monkeypatch.delenv("CRON_VAR", raising=False)
 
     def client_for(save_dir):
         return TestClient(create_app(save_dir), base_url="http://scsd.test")
@@ -40,8 +42,53 @@ def test_empty_backup_directory_is_not_created(tmp_path, backup_client):
     assert not save_dir.exists()
 
 
+@pytest.mark.parametrize(
+    ("schedule", "timezone", "now", "expected"),
+    [
+        ("39 */2 * * *", "UTC", "2026-12-16T12:38:00Z", "2026-12-16T12:39:00Z"),
+        ("39 */2 * * *", "UTC", "2026-12-16T12:39:00Z", "2026-12-16T14:39:00Z"),
+        ("15 3 * * mon", "Asia/Taipei", "2026-12-16T00:00:00Z", "2026-12-20T19:15:00Z"),
+        ("30 2 * * *", "America/New_York", "2026-03-08T05:00:00Z", "2026-03-09T06:30:00Z"),
+        ("30 1 * * *", "America/New_York", "2026-11-01T05:45:00Z", "2026-11-01T06:30:00Z"),
+    ],
+)
+def test_cron_next_run(schedule, timezone, now, expected):
+    pytest.importorskip("croniter")
+    from steamCloudSaveDownloader.api.schedule import _next_run_after
+
+    next_run = _next_run_after(schedule, datetime.fromisoformat(now), timezone)
+    assert next_run == datetime.fromisoformat(expected)
+
+
+@pytest.mark.parametrize("schedule", ["@reboot", "not a cron expression at all", "0 0 31 2 *"])
+def test_unavailable_cron_schedule(tmp_path, backup_client, monkeypatch, schedule):
+    monkeypatch.setenv("CRON_VAR", schedule)
+    with backup_client(tmp_path) as client:
+        assert client.get("/api/v1/status").json() == {"running": False}
+
+
+def test_next_run_updates_while_idle(tmp_path, backup_client, monkeypatch):
+    next_run = datetime(2026, 12, 16, 12, 39, tzinfo=UTC)
+    monkeypatch.setattr("steamCloudSaveDownloader.api.router.next_scheduled_run", lambda: next_run)
+    with ThreadPoolExecutor(max_workers=1) as reader, backup_client(tmp_path) as client:
+        response = client.get("/api/v1/status").json()
+        assert response["running"] is False
+        assert datetime.fromisoformat(response["next_run_at"]) == next_run
+        with client.websocket_connect("/api/v1/status") as status:
+            assert reader.submit(status.receive_json).result(timeout=10) == {
+                "running": False, "next_run_at": next_run.isoformat(),
+            }
+            next_run = next_run.replace(hour=14)
+            assert reader.submit(status.receive_json).result(timeout=10) == {
+                "running": False, "next_run_at": next_run.isoformat(),
+            }
+
+
 @pytest.mark.parametrize("abrupt", [False, True], ids=["normal-exit", "abrupt-exit"])
-def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, abrupt):
+def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, monkeypatch, abrupt):
+    next_run = datetime(2026, 12, 16, 12, 39, tzinfo=UTC)
+    monkeypatch.setattr("steamCloudSaveDownloader.api.router.next_scheduled_run", lambda: next_run)
+    idle_status = {"running": False, "next_run_at": next_run.isoformat()}
     conf = tmp_path / "scsd.conf"
     conf.write_text(f"[General]\nsave_dir = {tmp_path}\n", encoding="utf-8")
     # Keep the real CLI waiting on stdin without contacting Steam.
@@ -52,7 +99,7 @@ def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, abrupt)
     )
     with ThreadPoolExecutor(max_workers=1) as reader, backup_client(tmp_path) as client:
         with client.websocket_connect("ws://scsd.test/api/v1/status", headers={"Origin": "http://scsd.test"}) as status:
-            assert reader.submit(status.receive_json).result(timeout=10) == {"running": False}
+            assert reader.submit(status.receive_json).result(timeout=10) == idle_status
             process = subprocess.Popen(
                 [sys.executable, "-c", script, "-f", str(conf), "--ipc"],
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
@@ -69,8 +116,10 @@ def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, abrupt)
                 if not abrupt:
                     assert process.returncode == 0, stderr
                     assert not (tmp_path / ENDPOINT_FILE).exists()
-                assert reader.submit(status.receive_json).result(timeout=10) == {"running": False}
-                assert client.get("/api/v1/status").json() == {"running": False}
+                assert reader.submit(status.receive_json).result(timeout=10) == idle_status
+                response = client.get("/api/v1/status").json()
+                assert response["running"] is False
+                assert datetime.fromisoformat(response["next_run_at"]) == next_run
             finally:
                 if process.poll() is None:
                     process.kill()

@@ -87,6 +87,7 @@ start_web () {
 
     # Cron starts downloader jobs in this user's home directory.
     cd /user || exit 1
+    export CRON_VAR
     exec s6-setuidgid user scsd-web -f "$config" "$@"
 }
 
