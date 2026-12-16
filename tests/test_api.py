@@ -1,7 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 import subprocess
 import sys
-import time
 
 import pytest
 
@@ -50,33 +50,41 @@ def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, abrupt)
         "cli.main = lambda *_: input()\n"
         "cli.__main__()\n"
     )
-    process = subprocess.Popen(
-        [sys.executable, "-c", script, "-f", str(conf), "--ipc"],
-        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
-    )
-    try:
-        with backup_client(tmp_path) as client:
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline and process.poll() is None:
+    with ThreadPoolExecutor(max_workers=1) as reader, backup_client(tmp_path) as client:
+        with client.websocket_connect("ws://scsd.test/api/v1/status", headers={"Origin": "http://scsd.test"}) as status:
+            assert reader.submit(status.receive_json).result(timeout=10) == {"running": False}
+            process = subprocess.Popen(
+                [sys.executable, "-c", script, "-f", str(conf), "--ipc"],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                assert reader.submit(status.receive_json).result(timeout=10) == {"running": True}
                 response = client.get("/api/v1/status")
-                if response.json() == {"running": True}:
-                    break
-                time.sleep(0.05)
-            else:
-                pytest.fail("The active downloader did not publish its IPC status")
+                assert response.json() == {"running": True}
+                assert response.headers["cache-control"] == "no-store"
 
-            assert response.headers["cache-control"] == "no-store"
-            if abrupt:
-                process.kill()
-            _, stderr = process.communicate(None if abrupt else "done\n", timeout=10)
-            if not abrupt:
-                assert process.returncode == 0, stderr
-                assert not (tmp_path / ENDPOINT_FILE).exists()
-            assert client.get("/api/v1/status").json() == {"running": False}
-    finally:
-        if process.poll() is None:
-            process.kill()
-        process.communicate(timeout=10)
+                if abrupt:
+                    process.kill()
+                _, stderr = process.communicate(None if abrupt else "done\n", timeout=10)
+                if not abrupt:
+                    assert process.returncode == 0, stderr
+                    assert not (tmp_path / ENDPOINT_FILE).exists()
+                assert reader.submit(status.receive_json).result(timeout=10) == {"running": False}
+                assert client.get("/api/v1/status").json() == {"running": False}
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate(timeout=10)
+
+
+def test_downloader_status_rejects_cross_origin_websocket(tmp_path, backup_client):
+    from fastapi import WebSocketDisconnect
+
+    with backup_client(tmp_path) as client:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            with client.websocket_connect("ws://scsd.test/api/v1/status", headers={"Origin": "http://other.test"}):
+                pytest.fail("Cross-origin WebSocket was accepted")
+        assert closed.value.code == 1008
 
 
 def test_browse_and_download_existing_backups(tmp_path, backup_client):

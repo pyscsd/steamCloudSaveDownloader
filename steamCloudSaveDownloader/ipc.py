@@ -4,9 +4,10 @@ import os
 import secrets
 from contextlib import contextmanager
 from multiprocessing import AuthenticationError, get_context
-from multiprocessing.connection import Connection
+from multiprocessing.connection import Client, Connection
 from multiprocessing.managers import BaseManager, RemoteError
 from pathlib import Path
+from socket import socket
 from tempfile import mkstemp
 from threading import Thread
 
@@ -68,19 +69,44 @@ def serve(save_dir: str | Path):
             manager.shutdown()
 
 
-def is_running(save_dir: str | Path) -> bool:
+def _read_endpoint(save_dir: str | Path) -> tuple[tuple[str, int], bytes] | None:
     try:
         details = json.loads((Path(save_dir) / ENDPOINT_FILE).read_text(encoding="utf-8"))
         if psutil.Process(details["pid"]).create_time() != details["started"]:
-            return False
+            return None
+        port = details["port"]
+        authkey = bytes.fromhex(details["authkey"])
+    except (OSError, psutil.Error, KeyError, TypeError, ValueError, OverflowError):
+        return None
+    if not isinstance(port, int) or not 1 <= port <= 65535 or len(authkey) != 32:
+        return None
+    return (LOCALHOST, port), authkey
 
-        manager = BaseManager(
-            address=(LOCALHOST, details["port"]),
-            authkey=bytes.fromhex(details["authkey"]),
-            serializer="xmlrpclib",
-        )
-        manager.connect()
-    except (OSError, EOFError, AuthenticationError, RemoteError, psutil.Error,
-            KeyError, TypeError, ValueError, OverflowError):
+
+def is_running(save_dir: str | Path) -> bool:
+    endpoint = _read_endpoint(save_dir)
+    if endpoint is None:
+        return False
+    address, authkey = endpoint
+    try:
+        BaseManager(address=address, authkey=authkey, serializer="xmlrpclib").connect()
+    except (OSError, EOFError, AuthenticationError, RemoteError):
         return False
     return True
+
+
+def open_status_socket(save_dir: str | Path) -> socket | None:
+    endpoint = _read_endpoint(save_dir)
+    if endpoint is None:
+        return None
+    address, authkey = endpoint
+    try:
+        with Client(address, authkey=authkey) as connection:
+            # The authenticated manager connection stays open until either side exits.
+            borrowed = socket(fileno=connection.fileno())
+            try:
+                return borrowed.dup()
+            finally:
+                borrowed.detach()
+    except (OSError, EOFError, AuthenticationError):
+        return None

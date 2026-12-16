@@ -1,3 +1,4 @@
+import asyncio
 import sqlite3
 import stat
 from contextlib import closing, contextmanager
@@ -6,12 +7,14 @@ from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
+from anyio import create_task_group
 from fastapi import APIRouter, HTTPException, Path as PathParameter, Query, Request, Response
+from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..db import DB_FILENAME
-from ..ipc import is_running
+from ..ipc import is_running, open_status_socket
 from ..storage import storage
 
 
@@ -108,6 +111,53 @@ def _get_download(save_dir: Path, file: sqlite3.Row, version: int) -> FileRespon
 def downloader_status(request: Request, response: Response) -> DownloaderStatus:
     response.headers["Cache-Control"] = "no-store"
     return DownloaderStatus(running=is_running(request.app.state.save_dir))
+
+
+async def _send_downloader_updates(websocket: WebSocket) -> None:
+    save_dir = websocket.app.state.save_dir
+    loop = asyncio.get_running_loop()
+    reported_stopped = False
+    while True:
+        connection = await asyncio.to_thread(open_status_socket, save_dir)
+        if connection is None:
+            if not reported_stopped:
+                await websocket.send_json({"running": False})
+                reported_stopped = True
+            await asyncio.sleep(0.5)
+            continue
+
+        with connection:
+            connection.setblocking(False)
+            await websocket.send_json({"running": True})
+            try:
+                # The manager sends no data on this connection. EOF signals its exit.
+                await loop.sock_recv(connection, 1)
+            except OSError:
+                pass
+        await websocket.send_json({"running": False})
+        reported_stopped = True
+
+
+@router.websocket("/status")
+async def downloader_status_updates(websocket: WebSocket) -> None:
+    origin = websocket.headers.get("origin")
+    host = websocket.url.netloc
+    if origin is not None and origin not in {f"http://{host}", f"https://{host}"}:
+        await websocket.close(code=1008)
+        return
+
+    await websocket.accept()
+    async with create_task_group() as tasks:
+        async def send_updates():
+            try:
+                await _send_downloader_updates(websocket)
+            except WebSocketDisconnect:
+                tasks.cancel_scope.cancel()
+
+        tasks.start_soon(send_updates)
+        while (await websocket.receive())["type"] != "websocket.disconnect":
+            pass
+        tasks.cancel_scope.cancel()
 
 
 @router.get("/apps")

@@ -15,7 +15,7 @@ function setupSidebar() {
   const toggle = document.querySelector("#sidebar-toggle");
   const tabs = Array.from(sidebar.querySelectorAll('[role="tab"]'));
   const panels = tabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
-  const watchStatus = setupStatusPolling();
+  const watchStatus = setupStatusUpdates();
 
   function setExpanded(expanded) {
     if (!expanded && sidebar.contains(document.activeElement)) toggle.focus();
@@ -59,35 +59,42 @@ function setupSidebar() {
   setExpanded(!matchMedia("(max-width: 38rem)").matches);
 }
 
-function setupStatusPolling() {
+function setupStatusUpdates() {
   const output = document.querySelector("#downloader-status");
-  const url = new URL("./status", api).href;
-  let request;
-  let timer;
+  const url = new URL("./status", api);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  let active = false;
+  let socket;
+  let retry;
 
-  return (active) => {
-    if (active === Boolean(request)) return;
-    if (!active) {
-      clearTimeout(timer);
-      request.abort();
-      request = null;
-      return;
+  function connect() {
+    const connection = new WebSocket(url);
+    socket = connection;
+    connection.addEventListener("message", (event) => {
+      if (socket !== connection) return;
+      const { running } = JSON.parse(event.data);
+      output.textContent = running ? "SCSD is running." : "SCSD is not running.";
+    });
+    connection.addEventListener("close", () => {
+      if (socket !== connection) return;
+      socket = null;
+      output.textContent = "Reconnecting to downloader status…";
+      retry = setTimeout(connect, 2000);
+    });
+  }
+
+  return (visible) => {
+    if (active === visible) return;
+    active = visible;
+    if (active) {
+      output.textContent = "Checking downloader status…";
+      connect();
+    } else {
+      clearTimeout(retry);
+      const connection = socket;
+      socket = null;
+      connection?.close();
     }
-
-    request = new AbortController();
-    const { signal } = request;
-    async function refresh() {
-      try {
-        const { running } = await getJson(url, signal);
-        if (!signal.aborted) output.textContent = running ? "SCSD is running." : "SCSD is not running.";
-      } catch {
-        if (!signal.aborted) output.textContent = "Could not check downloader status.";
-      }
-      if (!signal.aborted) timer = setTimeout(refresh, 3000);
-    }
-
-    output.textContent = "Checking downloader status…";
-    refresh();
   };
 }
 

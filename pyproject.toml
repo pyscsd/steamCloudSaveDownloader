@@ -26,7 +26,7 @@ files = ["requirements.txt"]
 "Bug Tracker" = "https://github.com/hhhhhojeihsu/steamCloudSaveDownloader/issues"
 
 [project.optional-dependencies]
-web = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1"]
+web = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "wsproto>=1.2,<2"]
 
 [project.scripts]
 scsd = "steamCloudSaveDownloader.__main__:__main__"
