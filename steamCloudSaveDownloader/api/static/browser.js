@@ -318,9 +318,11 @@ function setupGameSearch(games, rows) {
     const matches = query && fuse ? new Set(fuse.search(query).map(({ refIndex }) => refIndex)) : null;
     let hasMatches = false;
     rows.forEach((row, index) => {
-      const matchesTitle = matches ? matches.has(index) : games[index].name.toLowerCase().includes(query);
-      row.hidden = !matchesTitle;
-      hasMatches ||= matchesTitle;
+      const { name, app_id } = games[index];
+      const matchesTitle = matches ? matches.has(index) : name.toLowerCase().includes(query);
+      const matchesGame = matchesTitle || String(app_id).includes(query);
+      row.hidden = !matchesGame;
+      hasMatches ||= matchesGame;
     });
 
     gamesTable.hidden = !hasMatches;
