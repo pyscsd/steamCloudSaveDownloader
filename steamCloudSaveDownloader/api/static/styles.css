@@ -79,6 +79,19 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .log-refresh { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
 #log-auto-refresh { accent-color: var(--link); }
 #log-contents { max-block-size: 65vh; margin: 0 1.25rem 1.25rem; padding: 0.85rem; overflow: auto; border: 1px solid var(--border); border-radius: 0.4rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#downloader-status { display: flex; align-items: center; gap: 0.5rem; --status-led: var(--muted); }
+#downloader-status[data-state="running"] { --status-led: light-dark(#15803d, #4ade80); }
+#downloader-status[data-state="idle"] { --status-led: light-dark(#ae7a00, #facc15); }
+#downloader-status[data-state="disconnected"] { --status-led: light-dark(#dc2626, #fb7185); }
+#downloader-status::before {
+  content: "";
+  flex: none;
+  inline-size: 0.65rem;
+  block-size: 0.65rem;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, color-mix(in srgb, white 60%, var(--status-led)), var(--status-led) 72%);
+  box-shadow: 0 0 0.45rem color-mix(in srgb, var(--status-led) 50%, transparent);
+}
 .run-progress { padding: 1rem 1.25rem; border-block-start: 1px solid var(--border); }
 .progress-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin-block-end: 0.45rem; }
 .progress-heading label { font-weight: 600; }

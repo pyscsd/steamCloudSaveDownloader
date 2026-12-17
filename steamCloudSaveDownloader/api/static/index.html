@@ -6,10 +6,10 @@
   <title>Steam Cloud Save Downloader</title>
   <link rel="icon" type="image/jpeg" sizes="256x256" href="./assets/favicon.jpg">
   <script src="./assets/theme.js"></script>
-  <link rel="stylesheet" href="./assets/styles.css?v=3">
+  <link rel="stylesheet" href="./assets/styles.css?v=4">
   <link id="fuse-module" rel="modulepreload" href="https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs"
         integrity="sha384-JcbM+6Eb6qkuZjvSv/CH04r0B5nEEX6FdTPGIy/IxkZDKOhVTm1oXZF6B1NaQhMr" crossorigin="anonymous">
-  <script type="module" src="./assets/browser.js?v=2"></script>
+  <script type="module" src="./assets/browser.js?v=5"></script>
 </head>
 <body>
   <main>
@@ -75,8 +75,12 @@
       <div class="app-panels">
         <section id="status-panel" class="view-panel" role="tabpanel" aria-labelledby="status-tab" tabindex="0">
           <h2>Status</h2>
-          <p id="downloader-status" class="message" role="status">Checking downloader status…</p>
-          <p id="next-run" class="message" hidden>Next scheduled run is <time id="next-run-time"></time>.</p>
+          <p id="downloader-status" class="message" role="status">
+            <span>
+              <span id="downloader-status-text">Checking scsd status…</span>
+              <span id="next-run" hidden>Next scheduled run is <time id="next-run-time"></time>.</span>
+            </span>
+          </p>
           <div id="run-progress" class="run-progress" hidden>
             <div class="progress-heading">
               <label for="overall-progress">Overall progress</label>

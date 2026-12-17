@@ -78,6 +78,7 @@ function setupSidebar() {
 
 function setupStatusUpdates() {
   const output = document.querySelector("#downloader-status");
+  const outputText = output.querySelector("#downloader-status-text");
   const nextRun = document.querySelector("#next-run");
   const nextRunTime = document.querySelector("#next-run-time");
   const runProgress = document.querySelector("#run-progress");
@@ -93,18 +94,39 @@ function setupStatusUpdates() {
   let socket;
   let retry;
 
+  function updateText(element, text) {
+    if (element.textContent !== text) element.textContent = text;
+  }
+
+  function showStatus(state, text) {
+    if (output.dataset.state !== state) output.dataset.state = state;
+    updateText(outputText, text);
+  }
+
   function showProgress(progress) {
     runProgress.hidden = !progress;
-    if (!progress) return;
+    if (!progress) {
+      activity.hidden = true;
+      return;
+    }
 
     const { completed_games, total_games, current_game, current_file } = progress;
-    progressBar.max = total_games || 1;
-    progressBar.value = total_games ? completed_games : 1;
-    progressCount.textContent = total_games ? `${completed_games} of ${total_games} games processed` : "No games to process.";
-    activity.hidden = !current_game;
-    game.textContent = current_game ?? "";
+    const maximum = total_games || 1;
+    const value = total_games ? completed_games : 1;
+    if (progressBar.max !== maximum) progressBar.max = maximum;
+    if (progressBar.value !== value) progressBar.value = value;
+    updateText(progressCount, total_games ? `${completed_games} of ${total_games} games processed` : "No games to process.");
+
+    // Keep the current game visible during the gap between progress reports for two games.
+    if (current_game) {
+      updateText(game, current_game);
+      activity.hidden = false;
+    } else if (completed_games >= total_games) {
+      activity.hidden = true;
+    }
+
     fileActivity.hidden = !current_file;
-    file.textContent = current_file ?? "";
+    updateText(file, current_file ?? "");
   }
 
   function connect() {
@@ -113,8 +135,8 @@ function setupStatusUpdates() {
     connection.addEventListener("message", (event) => {
       if (socket !== connection) return;
       const { running, pid, progress, next_run_at } = JSON.parse(event.data);
-      const processLabel = pid == null ? "SCSD" : `SCSD (PID ${pid})`;
-      output.textContent = running ? `${processLabel} is running.` : "SCSD is not running.";
+      const processLabel = pid == null ? "scsd" : `scsd (PID ${pid})`;
+      showStatus(running ? "running" : "idle", running ? `${processLabel} is running.` : "scsd is not running.");
       nextRun.hidden = running || !next_run_at;
       if (!nextRun.hidden) {
         nextRunTime.dateTime = next_run_at;
@@ -125,7 +147,7 @@ function setupStatusUpdates() {
     connection.addEventListener("close", () => {
       if (socket !== connection) return;
       socket = null;
-      output.textContent = "Reconnecting to downloader status…";
+      showStatus("disconnected", "Status connection lost. Reconnecting…");
       nextRun.hidden = true;
       showProgress(null);
       retry = setTimeout(connect, 2000);
@@ -136,7 +158,7 @@ function setupStatusUpdates() {
     if (active === visible) return;
     active = visible;
     if (active) {
-      output.textContent = "Checking downloader status…";
+      showStatus("checking", "Checking scsd status…");
       nextRun.hidden = true;
       showProgress(null);
       connect();
