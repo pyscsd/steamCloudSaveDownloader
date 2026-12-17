@@ -7,10 +7,8 @@
     "lib": ["ES2022", "DOM"],
     "types": [],
     "strict": true,
-    "noEmitOnError": true,
-    "rootDir": "src",
-    "outDir": "../steamCloudSaveDownloader/api/static/js",
-    "newLine": "lf"
+    "isolatedModules": true,
+    "noEmit": true
   },
   "include": ["src/**/*.ts"]
 }

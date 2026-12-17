@@ -2,9 +2,10 @@
   "name": "scsd-web",
   "private": true,
   "scripts": {
-    "build": "tsc"
+    "build": "tsc && esbuild \"src/*.ts\" --target=es2022 --minify --outdir=../steamCloudSaveDownloader/api/static/js"
   },
   "devDependencies": {
+    "esbuild-wasm": "0.28.2",
     "typescript": "6.0.3"
   }
 }
