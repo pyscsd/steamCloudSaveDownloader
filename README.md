@@ -26,6 +26,7 @@ You can view and download your saves from the [Steam Cloud storage page](https:/
 
 The program waits a few seconds between requests, with a random delay each time. This reduces the chance that Steam will flag the traffic as a DDoS attack and potentially ban your account. The delays mean it may take a while to download all your cloud saves.
 
+---
 
 ## Versions
 - `scsd-cli` is the original command-line version of `scsd`.
@@ -65,6 +66,8 @@ When you run `scsd -a <username>`, `scsd` saves a session file without storing y
 - On Windows, use Task Scheduler.
 - On Linux or macOS, use `cron`.
 
+---
+
 ## Docker
 The Docker images include a built-in scheduler that runs `scsd` at minute 39 of every other hour. You can find the images on [Docker Hub](https://hub.docker.com/r/hhhhojeihsu/scsd).
 
@@ -97,6 +100,33 @@ docker run -d --name scsd -v ./data:/data -v /etc/localtime:/etc/localtime:ro hh
 |PGID        |Effective GID that `scsd` runs with|1000|
 |CRON_VAR    |Cron expression for scheduled runs|39 */2 * * *|
 |AUTO_UPDATE |Set to `true` to enable automatic updates for `scsd`|false|
+
+---
+
+## How to Build
+
+### `scsd-cli`
+```sh
+pip install -r requirements-dev.txt
+
+# Run
+python ./scsd
+```
+
+### `scsd-web`
+```sh
+pip install -r requirements-web-dev.txt
+
+# Typescript rebuild
+npm ci --prefix web
+npm run build --prefix web
+
+# Run
+python ./scsd -f scsd.conf --ipc &
+python ./scsd-web -f scsd.conf --port 8000
+```
+
+---
 
 ## Special Thanks
 - maer for beta testing.
