@@ -64,21 +64,26 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .settings-help:hover [role="tooltip"] { visibility: visible; }
 .settings-checkbox { display: flex; align-items: center; gap: 0.35rem; }
 .settings-checkbox input { accent-color: var(--link); }
-.settings-fields :is(input:not([type="checkbox"]), select, textarea), :is(.settings-actions, .dialog-actions) button, #steam-relogin { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
+.settings-fields :is(input:not([type="checkbox"]), select, textarea), .login-fields input, :is(.settings-actions, .dialog-actions) button, #steam-relogin { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
 .settings-fields textarea { resize: vertical; }
 .settings-actions, .dialog-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 #settings-form > .settings-actions { padding: 0 1.25rem 1rem; }
 :is(.settings-actions, .dialog-actions) button:enabled, #steam-relogin { cursor: pointer; }
 :is(.settings-actions, .dialog-actions) button:enabled:hover, #steam-relogin:hover { background: var(--inset); }
-#settings-save, #settings-confirm button[value="save"] { color: var(--link); font-weight: 600; }
+#settings-save, #settings-confirm button[value="save"], #steam-login-submit { color: var(--link); font-weight: 600; }
 .confirmation-dialog { max-inline-size: min(26rem, calc(100% - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.7rem; background: var(--surface); color: inherit; }
 .confirmation-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 .dialog-actions { justify-content: end; }
-#relogin-dialog pre { padding: 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(#relogin-dialog, #steam-login-dialog) pre { padding: 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 #relogin-dialog button[value="cancel"] { background: #fff; color: #18272e; }
 #relogin-dialog button[value="cancel"]:hover { background: #f3f6f6; }
 #relogin-dialog button[value="proceed"] { border-color: #b4232c; background: #b4232c; color: #fff; font-weight: 600; }
 #relogin-dialog button[value="proceed"]:hover { background: #8f1d24; }
+.login-fields { display: grid; gap: 0.45rem; min-inline-size: 0; margin: 1rem 0; padding: 0; border: 0; }
+.login-fields label:not(:first-child) { margin-block-start: 0.35rem; }
+.login-fields input { min-inline-size: 0; }
+#steam-login-status:not(:empty), #steam-login-dialog details { margin-block-end: 0.75rem; }
+#steam-login-dialog summary { color: var(--link); cursor: pointer; }
 .log-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0 1.25rem 1rem; }
 #log-file { max-inline-size: 100%; padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
 .log-refresh { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
@@ -86,7 +91,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 #log-contents { max-block-size: 65vh; margin: 0 1.25rem 1.25rem; padding: 0.85rem; overflow: auto; border: 1px solid var(--border); border-radius: 0.4rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .steam-session-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0 1.25rem 1rem; }
 .status-indicator { display: flex; align-items: center; gap: 0.5rem; --status-led: var(--muted); }
-.status-indicator:is([data-state="running"], [data-state="refreshed"]) { --status-led: light-dark(#15803d, #4ade80); }
+.status-indicator:is([data-state="running"], [data-state="refreshed"], [data-state="signed_in"]) { --status-led: light-dark(#15803d, #4ade80); }
 .status-indicator[data-state="idle"] { --status-led: light-dark(#ae7a00, #facc15); }
 .status-indicator:is([data-state="disconnected"], [data-state="not_logged_in"], [data-state="expired"], [data-state="unavailable"]) { --status-led: light-dark(#dc2626, #fb7185); }
 .status-led {

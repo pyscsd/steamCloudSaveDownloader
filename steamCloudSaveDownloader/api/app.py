@@ -26,11 +26,12 @@ def create_app(
     save_dir: str | Path = Defaults["General"]["save_dir"][1],
     *,
     config_path: Path | None = None,
+    two_factor_method: str = Defaults["General"]["2fa"][1],
 ) -> FastAPI:
     app = FastAPI(title="Steam Cloud Save Downloader API", version="1.0.0")
     app.state.save_dir = Path(save_dir).resolve()
     app.state.config_settings = ConfigSettings(config_path) if config_path is not None else None
-    app.state.session_status = SessionStatus(app.state.save_dir)
+    app.state.session_status = SessionStatus(app.state.save_dir, two_factor_method)
     app.include_router(router, prefix="/api/v1")
     app.include_router(logs_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")

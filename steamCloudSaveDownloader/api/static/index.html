@@ -6,7 +6,7 @@
   <title>Steam Cloud Save Downloader</title>
   <link rel="icon" type="image/jpeg" sizes="256x256" href="./assets/favicon.jpg">
   <script src="./assets/js/theme.js"></script>
-  <link rel="stylesheet" href="./assets/styles.css?v=8">
+  <link rel="stylesheet" href="./assets/styles.css?v=9">
   <link id="fuse-module" rel="modulepreload" href="https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs"
         integrity="sha384-JcbM+6Eb6qkuZjvSv/CH04r0B5nEEX6FdTPGIy/IxkZDKOhVTm1oXZF6B1NaQhMr" crossorigin="anonymous">
   <script type="module" src="./assets/js/browser.js"></script>
@@ -120,6 +120,29 @@
               <div class="dialog-actions">
                 <button value="cancel" autofocus>Cancel</button>
                 <button value="proceed">Proceed anyway</button>
+              </div>
+            </form>
+          </dialog>
+          <dialog id="steam-login-dialog" class="confirmation-dialog" aria-labelledby="steam-login-title" aria-describedby="steam-login-privacy">
+            <form method="dialog" autocomplete="off">
+              <h3 id="steam-login-title">Re-login to Steam</h3>
+              <p id="steam-login-privacy">scsd does not save the Steam ID, password, or 2FA code you enter. It saves your authenticated Steam session for future backups.</p>
+              <fieldset class="login-fields">
+                <label for="steam-login-username">Steam ID (account name)</label>
+                <input id="steam-login-username" type="text" maxlength="128" autocapitalize="none" spellcheck="false" autocomplete="off" required autofocus>
+                <label for="steam-login-password">Password</label>
+                <input id="steam-login-password" type="password" maxlength="512" autocomplete="off" required>
+                <label for="steam-login-code">2FA code</label>
+                <input id="steam-login-code" type="text" maxlength="5" pattern="[A-Za-z0-9]{5}" autocapitalize="characters" spellcheck="false" autocomplete="one-time-code" required>
+              </fieldset>
+              <p id="steam-login-status" class="message" role="status"></p>
+              <details>
+                <summary>Sign in with scsd_auth</summary>
+                <pre><code>docker exec -it scsd scsd_auth &lt;username&gt;</code></pre>
+              </details>
+              <div class="dialog-actions">
+                <button id="steam-login-cancel" type="button">Cancel</button>
+                <button id="steam-login-submit" type="submit">Sign in</button>
               </div>
             </form>
           </dialog>

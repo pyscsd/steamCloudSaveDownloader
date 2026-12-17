@@ -15,11 +15,14 @@ def main() -> None:
         parser.error("--port must be between 1 and 65535")
 
     save_dir = Defaults["General"]["save_dir"][1]
+    two_factor_method = Defaults["General"]["2fa"][1]
     if args.config is not None:
         if not args.config.is_file():
             parser.error(f"Config file does not exist: {args.config}")
         try:
-            save_dir = config(args.config).get_conf()["General"]["save_dir"]
+            general = config(args.config).get_conf()["General"]
+            save_dir = general["save_dir"]
+            two_factor_method = general["2fa"]
         except err as exc:
             parser.error(exc.get_msg())
 
@@ -32,7 +35,8 @@ def main() -> None:
             raise
         parser.exit(1, 'Install web support with pip install "scsd[web]".\n')
 
-    uvicorn.run(create_app(save_dir, config_path=args.config), host="0.0.0.0", port=args.port)
+    app = create_app(save_dir, config_path=args.config, two_factor_method=two_factor_method)
+    uvicorn.run(app, host="0.0.0.0", port=args.port)
 
 
 if __name__ == "__main__":

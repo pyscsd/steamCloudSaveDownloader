@@ -1,5 +1,6 @@
 from http import HTTPStatus
 from tempfile import mkstemp
+from types import MethodType
 from filelock import FileLock
 from steampy.login import LoginExecutor
 from steampy import guard
@@ -90,6 +91,18 @@ def _finalize_login_override(self, *, timeout=None) -> Response:
     return self.session.post("https://login.steampowered.com/jwt/finalizelogin", headers=headers, files=files, timeout=timeout)
 LoginExecutor._finalize_login = _finalize_login_override
 
+
+class _LoginSession(requests.Session):
+    def __init__(self, timeout: float | None):
+        super().__init__()
+        self.timeout = timeout
+
+    def request(self, method, url, **kwargs):
+        if kwargs.get('timeout') is None:
+            kwargs['timeout'] = self.timeout
+        return super().request(method, url, **kwargs)
+
+
 class auth:
     s_session_filename = 'session.sb'
     def __init__(
@@ -100,63 +113,58 @@ class auth:
         self.two_factor_method = two_factor_method
 
     def new_session(self, username:str):
-        self.session = requests.Session()
-        self.session.cookies.set('steamRememberLogin', 'true')
-        self.username = username
-
         print("This program will NOT save your credential locally")
-        print(f'Username: {self.username}')
-
-        self.password = getpass.getpass()
+        print(f'Username: {username}')
+        password = getpass.getpass()
 
         if self.two_factor_method == 'mail':
-            LoginExecutor._update_steam_guard = \
-                _update_steam_guard_mail_override
-            # Trigger 2FA mail send with emtpy 2FA code
-            login_executor = LoginExecutor(
-                self.username,
-                self.password,
-                "",
-                requests.Session())
-            try:
-                login_executor.login()
-            except:
-                pass
+            # Trigger the Steam Guard email before prompting for its code.
+            with requests.Session() as session:
+                try:
+                    self._login_executor(username, password, '', session).login()
+                except Exception:
+                    pass
 
         print("2FA code on Steam Authenticator (Please get the 5 digits code manually)")
-        self.two_factor_code = input("2FA code (case insensitive): ")
-        self.two_factor_code = self.two_factor_code.upper()
-        try:
-            self.login_executor = LoginExecutor(
-                self.username,
-                self.password,
-                self.two_factor_code,
-                self.session)
-            sess = self.login_executor.login()
-        except Exception as e:
-            err_ = err(err_enum.LOGIN_FAIL)
-            err_.set_additional_info(" Info: " + str(e))
-            raise err_
-
-        self.login_executor.username = ""
-        del self.login_executor.username
-        self.login_executor.password = ""
-        del self.login_executor.password
-        session_path = pathlib.Path(self.get_session_path()).resolve()
-        with FileLock(f"{session_path}.lock"):
-            self._save_session(session_path)
+        code = input("2FA code (case insensitive): ")
+        self.sign_in(username, password, code)
         print("Login success. Please rerun scsd to start downloading")
+
+    def _login_executor(self, username: str, password: str, code: str, session: requests.Session):
+        executor = LoginExecutor(username, password, code.strip().upper(), session)
+        if self.two_factor_method == 'mail':
+            executor._update_steam_guard = MethodType(_update_steam_guard_mail_override, executor)
+        return executor
+
+    def sign_in(self, username: str, password: str, code: str, *, timeout: float | None = None):
+        session_path = pathlib.Path(self.get_session_path()).resolve()
+        session_path.parent.mkdir(parents=True, exist_ok=True)
+        with FileLock(f"{session_path}.lock", timeout=-1 if timeout is None else timeout), _LoginSession(timeout) as session:
+            session.cookies.set('steamRememberLogin', 'true')
+            executor = self._login_executor(username, password, code, session)
+            try:
+                executor.login()
+            except Exception as exc:
+                raise err(err_enum.LOGIN_FAIL) from exc
+
+            self._save_session(session_path, executor)
 
     def get_session_path(self):
         return os.path.join(self.data_dir, auth.s_session_filename)
 
-    def _save_session(self, session_path: pathlib.Path):
+    def _save_session(self, session_path: pathlib.Path, executor: LoginExecutor):
+        stored_session = requests.Session()
+        stored_session.cookies.update(executor.session.cookies)
+        stored_executor = LoginExecutor('', '', '', stored_session)
+        stored_executor.refresh_token = executor.refresh_token
+
         fd, name = mkstemp(dir=session_path.parent, prefix=".scsd-session-")
         temporary = pathlib.Path(name)
         try:
             with os.fdopen(fd, 'wb') as f:
-                pickle.dump(self.login_executor, f)
+                pickle.dump(stored_executor, f)
             temporary.replace(session_path)
+            self.login_executor = stored_executor
         finally:
             temporary.unlink(missing_ok=True)
 
@@ -170,17 +178,17 @@ class auth:
         with FileLock(f"{session_path}.lock", timeout=-1 if timeout is None else timeout):
             try:
                 with session_path.open('rb') as f:
-                    self.login_executor = pickle.load(f)
+                    executor = pickle.load(f)
             except FileNotFoundError as exc:
                 raise err(err_enum.NO_SESSION) from exc
 
             logger.info('Refreshing session')
             try:
-                response = self.login_executor._finalize_login(timeout=timeout)
-                self.login_executor._perform_redirects(response.json(), timeout=timeout)
+                response = executor._finalize_login(timeout=timeout)
+                executor._perform_redirects(response.json(), timeout=timeout)
             except Exception as exc:
                 error = err(err_enum.REFRESH_FAIL)
                 error.set_additional_info(" Info: " + str(exc))
                 raise error from exc
 
-            self._save_session(session_path)
+            self._save_session(session_path, executor)

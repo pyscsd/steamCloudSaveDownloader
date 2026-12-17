@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+import pickle
 import subprocess
 import sys
 
@@ -171,6 +172,97 @@ def test_session_status_checks_once_and_rechecks_after_cache_expiry(tmp_path, ba
         session_file.unlink()
         assert client.post("/api/v1/session-status").json() == {"status": "not_logged_in"}
         assert len(calls) == 2
+
+
+def test_web_steam_login_requires_consent_and_saves_only_session(tmp_path, backup_client, monkeypatch):
+    from steampy.login import LoginExecutor
+
+    from steamCloudSaveDownloader.auth import auth
+
+    password = "test-password-never-persist"
+    username = "test-steam-account"
+    code = "QVX91"
+    credentials = {"username": username, "password": password, "code": code}
+    calls = []
+
+    def login(executor):
+        calls.append(executor.username)
+        assert executor._update_steam_guard.__name__ == "_update_steam_guard_mail_override"
+        if executor.password != password:
+            raise ValueError(executor.password)
+        assert executor.shared_secret == code
+        executor.one_time_code = code
+        executor.refresh_token = "test-refresh-token"
+        executor.session.cookies.set("steamLoginSecure", "test-auth-cookie")
+        return executor.session
+
+    monkeypatch.setattr(LoginExecutor, "login", login)
+    login_url = "/api/v1/steam-login"
+    http_origin = {"Origin": "http://scsd.test"}
+    https_origin = {"Origin": "https://scsd.test"}
+    session_path = tmp_path / auth.s_session_filename
+    with backup_client(tmp_path, two_factor_method="mail") as client:
+        assert client.post(login_url, json=credentials).status_code == 403
+        assert client.post(login_url, json=credentials, headers={"Origin": "https://other.test"}).status_code == 403
+        assert client.post(login_url, json=credentials, headers={**http_origin, "X-Forwarded-Proto": "https"}).status_code == 403
+
+        invalid = client.post(login_url, json={**credentials, "code": "invalid-secret-code"}, headers=https_origin)
+        assert invalid.status_code == 422
+        assert "invalid-secret-code" not in invalid.text and password not in invalid.text
+        assert not session_path.exists()
+        assert not calls
+
+        response = client.post(login_url, json=credentials, headers=https_origin)
+        assert response.status_code == 200
+        assert response.json() == {"status": "signed_in"}
+        assert response.headers["Cache-Control"] == "no-store"
+        assert client.post("/api/v1/session-status").json() == {"status": "signed_in"}
+        assert calls == [username]
+
+        contents = session_path.read_bytes()
+        assert all(value.encode() not in contents for value in (username, password, code))
+        stored = pickle.loads(contents)
+        assert stored.session.cookies["steamLoginSecure"] == "test-auth-cookie"
+        assert stored.refresh_token == "test-refresh-token"
+
+        failed_password = "an-incorrect-private-password"
+        failure = client.post(login_url, json={**credentials, "password": failed_password}, headers=https_origin)
+        assert failure.status_code == 401
+        assert failed_password not in failure.text
+        assert session_path.read_bytes() == contents
+
+        assert client.post(login_url, json={**credentials, "allow_insecure": True}, headers=http_origin).status_code == 200
+        assert calls == [username, username, username]
+
+        monkeypatch.setattr("steamCloudSaveDownloader.api.session.is_running", lambda _: True)
+        assert client.post(login_url, json=credentials, headers=https_origin).status_code == 409
+        assert calls == [username, username, username]
+
+
+def test_session_refresh_drops_credentials_from_legacy_session(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from requests import Session
+    from steampy.login import LoginExecutor
+
+    from steamCloudSaveDownloader.auth import auth
+
+    session = Session()
+    session.cookies.set("steamLoginSecure", "test-auth-cookie")
+    legacy = LoginExecutor("test-steam-account", "test-password", "QVX91", session)
+    legacy.refresh_token = "test-refresh-token"
+    path = tmp_path / auth.s_session_filename
+    path.write_bytes(pickle.dumps(legacy))
+    monkeypatch.setattr(LoginExecutor, "_finalize_login", lambda *_, **__: SimpleNamespace(json=lambda: {}))
+    monkeypatch.setattr(LoginExecutor, "_perform_redirects", lambda *_, **__: None)
+
+    auth(tmp_path, "mobile").refresh_session()
+
+    payload = path.read_bytes()
+    assert all(value not in payload for value in (b"test-steam-account", b"test-password", b"QVX91"))
+    stored = pickle.loads(payload)
+    assert stored.refresh_token == "test-refresh-token"
+    assert stored.session.cookies["steamLoginSecure"] == "test-auth-cookie"
 
 
 def test_list_and_read_logs(tmp_path, backup_client):

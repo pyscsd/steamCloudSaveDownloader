@@ -200,41 +200,112 @@ function setupStatusUpdates() {
 
 function setupSteamRelogin() {
   const button = element<HTMLButtonElement>("#steam-relogin");
-  const dialog = element<HTMLDialogElement>("#relogin-dialog");
-  if (location.protocol === "https:") {
-    element("#relogin-title", dialog).textContent = "Re-login to Steam";
-    element("#relogin-warning-message", dialog).hidden = true;
-    element('button[value="proceed"]', dialog).hidden = true;
-    element('button[value="cancel"]', dialog).textContent = "Close";
-    dialog.setAttribute("aria-describedby", "relogin-instructions");
-  }
-  button.addEventListener("click", () => dialog.showModal());
+  const warning = element<HTMLDialogElement>("#relogin-dialog");
+  const dialog = element<HTMLDialogElement>("#steam-login-dialog");
+  const form = element<HTMLFormElement>("form", dialog);
+  const fields = element<HTMLFieldSetElement>("fieldset", form);
+  const username = element<HTMLInputElement>("#steam-login-username", form);
+  const password = element<HTMLInputElement>("#steam-login-password", form);
+  const code = element<HTMLInputElement>("#steam-login-code", form);
+  const submit = element<HTMLButtonElement>("#steam-login-submit", form);
+  const cancel = element<HTMLButtonElement>("#steam-login-cancel", form);
+  const feedback = element("#steam-login-status", form);
+  const initialStatus = checkSteamSession();
+  let allowInsecure = false;
+
+  button.addEventListener("click", () => {
+    if (location.protocol === "https:") {
+      dialog.showModal();
+    } else {
+      warning.returnValue = "";
+      warning.showModal();
+    }
+  });
+  warning.addEventListener("close", () => {
+    if (warning.returnValue === "proceed") {
+      allowInsecure = true;
+      dialog.showModal();
+    }
+  });
+
+  cancel.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", (event) => {
+    if (submit.disabled) event.preventDefault();
+  });
+  dialog.addEventListener("close", () => {
+    allowInsecure = false;
+    form.reset();
+    feedback.textContent = "";
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+
+    fields.disabled = submit.disabled = cancel.disabled = true;
+    feedback.textContent = "Signing in to Steam…";
+    try {
+      const payload = {
+        username: username.value,
+        password: password.value,
+        code: code.value,
+        allow_insecure: allowInsecure,
+      };
+      password.value = "";
+      code.value = "";
+      await initialStatus;
+      const response = await fetch(new URL("./steam-login", api), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+      });
+      const result: Partial<SteamSessionStatus> & { detail?: string } = await response.json();
+      if (!response.ok || result.status !== "signed_in") {
+        feedback.textContent = result.detail || "Unable to sign in to Steam.";
+        return;
+      }
+
+      showSteamSessionStatus(result.status);
+      dialog.close();
+    } catch {
+      feedback.textContent = "Unable to sign in to Steam.";
+    } finally {
+      fields.disabled = submit.disabled = cancel.disabled = false;
+      if (dialog.open) password.focus();
+    }
+  });
+}
+
+const steamSessionMessages: Record<SteamSessionStatus["status"], string> = {
+  not_logged_in: "Not logged in to Steam.",
+  expired: "Steam session expired.",
+  refreshed: "Steam session refreshed successfully.",
+  signed_in: "Signed in to Steam.",
+  unavailable: "Unable to check the Steam session.",
+  skipped: "Steam session check skipped while scsd is running.",
+};
+
+function showSteamSessionStatus(state: SteamSessionStatus["status"]) {
+  const indicator = element("#steam-session-status");
+  const indicatorText = element("#steam-session-status-text", indicator);
+  indicator.dataset.state = state;
+  indicatorText.textContent = steamSessionMessages[state];
 }
 
 async function checkSteamSession() {
-  const indicator = element("#steam-session-status");
-  const indicatorText = element("#steam-session-status-text", indicator);
-  const messages: Record<SteamSessionStatus["status"], string> = {
-    not_logged_in: "Not logged in to Steam.",
-    expired: "Steam session expired.",
-    refreshed: "Steam session refreshed successfully.",
-    unavailable: "Unable to check the Steam session.",
-    skipped: "Steam session check skipped while scsd is running.",
-  };
-
   let state: SteamSessionStatus["status"] = "unavailable";
   try {
     const response = await fetch(new URL("./session-status", api), { method: "POST", cache: "no-store" });
     if (response.ok) {
       const result: SteamSessionStatus = await response.json();
-      if (Object.hasOwn(messages, result.status)) state = result.status;
+      if (Object.hasOwn(steamSessionMessages, result.status)) state = result.status;
     }
   } catch {
     // Keep the unavailable state if the web server could not be reached.
   }
 
-  indicator.dataset.state = state;
-  indicatorText.textContent = messages[state];
+  showSteamSessionStatus(state);
 }
 
 function message(text: string) {
@@ -438,5 +509,4 @@ async function loadGames() {
 
 setupSidebar();
 setupSteamRelogin();
-checkSteamSession();
 loadGames();
