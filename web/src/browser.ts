@@ -94,6 +94,9 @@ function setupStatusUpdates() {
   const outputText = element("#downloader-status-text", output);
   const nextRun = element("#next-run");
   const nextRunTime = element<HTMLTimeElement>("#next-run-time");
+  const lastErrorAlert = element("#last-error");
+  const lastErrorMessage = element("#last-error-message");
+  const lastErrorTime = element<HTMLTimeElement>("#last-error-time");
   const runProgress = element("#run-progress");
   const progressBar = element<HTMLProgressElement>("#overall-progress");
   const progressCount = element("#progress-count");
@@ -143,6 +146,16 @@ function setupStatusUpdates() {
     connection.addEventListener("message", (event) => {
       if (socket !== connection) return;
       const update: DownloaderStatus = JSON.parse(event.data);
+      const lastError = update.running ? undefined : update.last_error;
+      if (lastError) {
+        updateText(lastErrorMessage, lastError.message);
+        if (lastErrorTime.dateTime !== lastError.occurred_at) {
+          lastErrorTime.dateTime = lastError.occurred_at;
+          updateText(lastErrorTime, `(${dateFormat.format(new Date(lastError.occurred_at))})`);
+        }
+      }
+      lastErrorAlert.hidden = !lastError;
+
       if (update.running) {
         const processLabel = update.pid == null ? "scsd" : `scsd (PID ${update.pid})`;
         showStatus("running", `${processLabel} is running.`);

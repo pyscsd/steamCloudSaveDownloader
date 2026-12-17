@@ -6,7 +6,7 @@
   <title>Steam Cloud Save Downloader</title>
   <link rel="icon" type="image/jpeg" sizes="256x256" href="./assets/favicon.jpg">
   <script src="./assets/js/theme.js"></script>
-  <link rel="stylesheet" href="./assets/styles.css?v=5">
+  <link rel="stylesheet" href="./assets/styles.css?v=6">
   <link id="fuse-module" rel="modulepreload" href="https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs"
         integrity="sha384-JcbM+6Eb6qkuZjvSv/CH04r0B5nEEX6FdTPGIy/IxkZDKOhVTm1oXZF6B1NaQhMr" crossorigin="anonymous">
   <script type="module" src="./assets/js/browser.js"></script>
@@ -85,6 +85,11 @@
           <p id="steam-session-status" class="message status-indicator" role="status">
             <span class="status-led" aria-hidden="true"></span>
             <span id="steam-session-status-text">Checking Steam session…</span>
+          </p>
+          <p id="last-error" role="alert" hidden>
+            <strong>Last Error</strong>
+            <span id="last-error-message"></span>
+            <time id="last-error-time"></time>
           </p>
           <div id="run-progress" class="run-progress" hidden>
             <div class="progress-heading">

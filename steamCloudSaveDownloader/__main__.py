@@ -14,7 +14,7 @@ from . import web
 
 import logging
 import logging.handlers
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from multiprocessing import freeze_support
 import os
 import sys
@@ -109,14 +109,16 @@ def __main__():
 
     freeze_support()
     notifier_ = None
+    save_dir = None
     locked_save_dir = None
 
     exit_num = 0
     try:
         setup_logger()
         parsed_args = parse()
+        save_dir = parsed_args['General']['save_dir']
 
-        utility.save_dir_permission_checking(parsed_args['General']['save_dir'])
+        utility.save_dir_permission_checking(save_dir)
 
         setup_logger_post_config(parsed_args)
 
@@ -125,15 +127,15 @@ def __main__():
         logger.info(f"CWD: {os.getcwd()}")
         logger.info(f"Files will be saved to '{parsed_args['General']['save_dir']}'")
 
+        create_lock_file(save_dir)
+        locked_save_dir = save_dir
+        ipc.save_last_error(save_dir, None)
 
         if parsed_args.get('compact') is None:
             notifier_ = notifier.create_instance(
                 parsed_args['Notifier']['notifier'],
                 **parsed_args['Notifier'])
 
-        save_dir = parsed_args['General']['save_dir']
-        create_lock_file(save_dir)
-        locked_save_dir = save_dir
         with ExitStack() as services:
             if parsed_args['ipc']:
                 try:
@@ -142,6 +144,8 @@ def __main__():
                     logger.warning("Could not start downloader IPC: %s", e)
             main(parsed_args, notifier_)
     except err.err as e:
+        if save_dir is not None and e.err_enum != err.err_enum.LOCKED:
+            ipc.save_last_error(save_dir, e.err_enum)
         if notifier_:
             if not notifier_.send(e.get_msg(), False):
                 logger.warning("Notifier not working as intended. Exception:")
@@ -152,6 +156,8 @@ def __main__():
         exit_num = err.err_enum.KB_INTERRUPT.value
         print("Keyboard interrupt received", file=sys.stderr)
     except Exception as e:
+        if save_dir is not None:
+            ipc.save_last_error(save_dir, err.err_enum.UNKNOWN_EXCEPTION)
         ec = \
             "".join(
                 traceback.TracebackException.from_exception(
@@ -314,7 +320,9 @@ def main(parsed_args, notifier_):
         if not os.path.isfile(os.path.join(save_dir, db.DB_FILENAME)):
             print("No older save versions to remove.")
             return
-        storage.storage(save_dir, db.db(save_dir)).compact(compact_targets)
+        catalog = db.db(save_dir)
+        with closing(catalog.con):
+            storage.storage(save_dir, catalog).compact(compact_targets)
         return
 
     summary_ = summary(int(parsed_args['Notifier']['level']))
@@ -337,27 +345,27 @@ def main(parsed_args, notifier_):
     session_pkl = auth_.get_session_path()
     web_ = web.web(session_pkl, parsed_args['Danger Zone']['wait_interval'])
 
-    db_ = db.db(parsed_args['General']['save_dir'],
-                parsed_args['Rotation']['rotation'])
-    storage_ = storage.storage(parsed_args['General']['save_dir'], db_)
+    db_ = db.db(save_dir, parsed_args['Rotation']['rotation'])
+    with closing(db_.con):
+        storage_ = storage.storage(save_dir, db_)
 
-    logger.info("Getting Game Save List")
-    game_list = web_.get_list()
+        logger.info("Getting Game Save List")
+        game_list = web_.get_list()
 
-    target_count = get_overall_target_counts(parsed_args['Target'], game_list)
+        target_count = get_overall_target_counts(parsed_args['Target'], game_list)
 
-    current_game_index = 1
+        current_game_index = 1
 
-    for game, web_ in ipc.DownloadProgress(game_list, web_, target_count):
-        if db_.is_requests_limit_exceed():
-            raise err.err(err.err_enum.REQUESTS_LIMIT_EXCEED)
-        if not should_process_appid(parsed_args['Target'], game['app_id']):
-            logger.debug(f"Ignoring {game['name']} ({game['app_id']})")
-            continue
+        for game, web_ in ipc.DownloadProgress(game_list, web_, target_count):
+            if db_.is_requests_limit_exceed():
+                raise err.err(err.err_enum.REQUESTS_LIMIT_EXCEED)
+            if not should_process_appid(parsed_args['Target'], game['app_id']):
+                logger.debug(f"Ignoring {game['name']} ({game['app_id']})")
+                continue
 
-        logger.info(f"({current_game_index}/{target_count}) Processing {game['name']}")
-        current_game_index += 1
-        update_game(db_, storage_, web_, game, summary_)
+            logger.info(f"({current_game_index}/{target_count}) Processing {game['name']}")
+            current_game_index += 1
+            update_game(db_, storage_, web_, game, summary_)
 
     if summary_.has_changes():
         summary_str = summary_.get()

@@ -36,6 +36,14 @@ count (int)
 
 logger = logging.getLogger('scsd')
 
+
+def has_table(connection: sqlite3.Connection, table: str) -> bool:
+    row = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+    ).fetchone()
+    return row is not None
+
+
 class db:
     requests_limit = 85000
     def __init__(self, db_location:str, rotation:int=0):
@@ -56,24 +64,7 @@ class db:
         self.con.commit()
 
     def schema_ok(self) -> bool:
-        cur = self.con.cursor()
-        res = cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='GAMES';")
-        if res.fetchone() is None:
-            return False
-
-        res = cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='FILES';")
-        if res.fetchone() is None:
-            return False
-
-        res = cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='REQUESTS';")
-        if res.fetchone() is None:
-            return False
-
-        res = cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='VERSION';")
-        if res.fetchone() is None:
-            return False
-
-        return True
+        return all(has_table(self.con, table) for table in ("GAMES", "FILES", "REQUESTS", "VERSION"))
 
     def initialize_schema(self):
         cur = self.con.cursor()

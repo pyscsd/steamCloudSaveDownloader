@@ -1,19 +1,20 @@
 import sqlite3
 import stat
 from contextlib import aclosing, closing, contextmanager
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from anyio import create_task_group
+from anyio import create_task_group, to_thread
 from fastapi import APIRouter, HTTPException, Path as PathParameter, Query, Request, Response
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from ..db import DB_FILENAME
-from ..ipc import is_running, watch_status
+from ..db import DB_FILENAME, has_table
+from ..ipc import LastError, is_running, read_last_error, watch_status
 from ..storage import storage
 from .schedule import next_scheduled_run
 
@@ -33,6 +34,7 @@ class SteamApp(BaseModel):
 class DownloaderStatus(BaseModel):
     running: bool
     next_run_at: datetime | None = None
+    last_error: LastError | None = None
 
 
 class SaveFile(BaseModel):
@@ -62,7 +64,8 @@ def _read_database(save_dir: Path):
     with closing(sqlite3.connect(f"{database_path.as_uri()}?mode=ro", uri=True)) as connection:
         connection.row_factory = sqlite3.Row
         connection.execute("BEGIN")
-        yield connection
+        # An early downloader failure can create the database before the backup catalog.
+        yield connection if has_table(connection, "GAMES") else None
 
 
 def _get_file(connection: sqlite3.Connection | None, app_id: int, file_id: int) -> sqlite3.Row:
@@ -111,16 +114,23 @@ def _get_download(save_dir: Path, file: sqlite3.Row, version: int) -> FileRespon
 @router.get("/status", response_model_exclude_none=True)
 def downloader_status(request: Request, response: Response) -> DownloaderStatus:
     response.headers["Cache-Control"] = "no-store"
-    running = is_running(request.app.state.save_dir)
-    return DownloaderStatus(running=running, next_run_at=None if running else next_scheduled_run())
+    save_dir = request.app.state.save_dir
+    if is_running(save_dir):
+        return DownloaderStatus(running=True)
+    return DownloaderStatus(running=False, next_run_at=next_scheduled_run(), last_error=read_last_error(save_dir))
 
 
 async def _send_downloader_updates(websocket: WebSocket) -> None:
+    save_dir = websocket.app.state.save_dir
     previous = None
-    async with aclosing(watch_status(websocket.app.state.save_dir)) as updates:
+    async with aclosing(watch_status(save_dir)) as updates:
         async for update in updates:
-            if not update["running"] and (next_run := next_scheduled_run()) is not None:
-                update = {**update, "next_run_at": next_run.isoformat()}
+            if not update["running"]:
+                update = update.copy()
+                if (next_run := next_scheduled_run()) is not None:
+                    update["next_run_at"] = next_run.isoformat()
+                if (last_error := await to_thread.run_sync(read_last_error, save_dir)) is not None:
+                    update["last_error"] = asdict(last_error)
             if update != previous:
                 await websocket.send_json(update)
                 previous = update

@@ -3,9 +3,11 @@ import json
 import logging
 import os
 import secrets
-from contextlib import aclosing, contextmanager
+import sqlite3
+from contextlib import aclosing, closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from multiprocessing import AuthenticationError, get_context
 from multiprocessing.connection import Client, Connection
 from multiprocessing.managers import BaseManager, RemoteError
@@ -16,9 +18,13 @@ from threading import Condition, Thread
 
 import psutil
 
+from .db import DB_FILENAME, has_table
+from .err import ERR_INFO, err_enum
+
 
 ENDPOINT_FILE = ".scsd-ipc.json"
 LOCALHOST = "127.0.0.1"
+ERROR_TABLE = "WEB_LAST_ERROR"
 _CONNECTION_ERRORS = (OSError, EOFError, AuthenticationError, RemoteError)
 logger = logging.getLogger("scsd")
 _progress_reporter = ContextVar("progress_reporter", default=None)
@@ -262,3 +268,58 @@ async def watch_status(save_dir: str | Path):
                     yield update
         yield {"running": False}
         await asyncio.sleep(0.5)
+
+
+@dataclass(frozen=True)
+class LastError:
+    code: int
+    message: str
+    occurred_at: str
+
+
+def save_last_error(save_dir: str | Path, error: err_enum | None) -> None:
+    """Record a failed run, or clear the error when a new run starts."""
+    try:
+        database = Path(save_dir) / DB_FILENAME
+        if error is None and not database.is_file():
+            return
+
+        with closing(sqlite3.connect(database, timeout=1)) as connection, connection:
+            if error is None:
+                if has_table(connection, ERROR_TABLE):
+                    connection.execute("DELETE FROM WEB_LAST_ERROR WHERE id = 1")
+                return
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS WEB_LAST_ERROR (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    code INTEGER NOT NULL,
+                    occurred_at TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                INSERT INTO WEB_LAST_ERROR (id, code, occurred_at) VALUES (1, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET code = excluded.code, occurred_at = excluded.occurred_at
+            """, (error.value, datetime.now(UTC).isoformat()))
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        logger.warning("Could not update the last downloader error: %s", exc)
+
+
+def read_last_error(save_dir: Path) -> LastError | None:
+    database = save_dir / DB_FILENAME
+    try:
+        if not database.is_file():
+            return None
+
+        with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True, timeout=1)) as connection:
+            if not has_table(connection, ERROR_TABLE):
+                return None
+            row = connection.execute("SELECT code, occurred_at FROM WEB_LAST_ERROR WHERE id = 1").fetchone()
+    except (OSError, sqlite3.Error):
+        return None
+
+    if row is None:
+        return None
+    code, occurred_at = row
+    message = ERR_INFO.get(code, ERR_INFO[err_enum.UNKNOWN_EXCEPTION])[1].strip()
+    return LastError(code, message, occurred_at)

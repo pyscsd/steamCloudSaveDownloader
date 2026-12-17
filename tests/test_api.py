@@ -9,7 +9,8 @@ import pytest
 
 from steamCloudSaveDownloader.db import DB_FILENAME, db
 from steamCloudSaveDownloader.config import config
-from steamCloudSaveDownloader.ipc import ENDPOINT_FILE
+from steamCloudSaveDownloader.err import ERR_INFO, err_enum
+from steamCloudSaveDownloader.ipc import ENDPOINT_FILE, read_last_error, save_last_error
 from steamCloudSaveDownloader.storage import storage
 
 
@@ -274,6 +275,39 @@ def test_next_run_updates_while_idle(tmp_path, backup_client, monkeypatch):
             }
 
 
+@pytest.mark.parametrize("error", [err_enum.NO_SESSION, err_enum.UNKNOWN_EXCEPTION])
+def test_downloader_saves_last_error_before_backup_catalog_exists(tmp_path, backup_client, error):
+    conf = tmp_path / "scsd.conf"
+    conf.write_text(f"[General]\nsave_dir = {tmp_path}\n", encoding="utf-8")
+    script = "from steamCloudSaveDownloader import __main__ as cli\n"
+    if error == err_enum.UNKNOWN_EXCEPTION:
+        script += "def fail(*_): raise RuntimeError('private diagnostic details')\ncli.main = fail\n"
+    script += "cli.__main__()\n"
+
+    with ThreadPoolExecutor(max_workers=1) as reader, backup_client(tmp_path) as client:
+        with client.websocket_connect("/api/v1/status") as status:
+            assert reader.submit(status.receive_json).result(timeout=10) == {"running": False}
+            started_at = datetime.now(UTC)
+            result = subprocess.run([sys.executable, "-c", script, "-f", str(conf)], capture_output=True, timeout=10)
+            expected_exit = error.value & 255 if sys.platform != "win32" else error.value
+            assert result.returncode == expected_exit, result.stderr
+
+            update = reader.submit(status.receive_json).result(timeout=10)
+            assert update == client.get("/api/v1/status").json()
+            assert update["running"] is False
+            last_error = update["last_error"]
+            assert last_error["code"] == error.value
+            assert last_error["message"] == ERR_INFO[error][1]
+            assert started_at <= datetime.fromisoformat(last_error["occurred_at"]) <= datetime.now(UTC)
+
+        assert client.get("/api/v1/apps").json() == []
+        catalog = db(tmp_path)
+        catalog.add_new_game(42, "Example Game")
+        catalog.con.close()
+        assert client.get("/api/v1/apps").json() == [{"app_id": 42, "name": "Example Game"}]
+        assert client.get("/api/v1/status").json()["last_error"] == last_error
+
+
 @pytest.mark.parametrize("abrupt", [False, True], ids=["normal-exit", "abrupt-exit"])
 def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, monkeypatch, abrupt):
     from steamCloudSaveDownloader.auth import auth
@@ -283,6 +317,7 @@ def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, monkeyp
     idle_status = {"running": False, "next_run_at": next_run.isoformat()}
     conf = tmp_path / "scsd.conf"
     conf.write_text(f"[General]\nsave_dir = {tmp_path}\n", encoding="utf-8")
+    save_last_error(tmp_path, err_enum.NO_SESSION)
     # Keep the real CLI waiting on stdin without contacting Steam.
     script = (
         "import os\n"
@@ -293,7 +328,10 @@ def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, monkeyp
     )
     with ThreadPoolExecutor(max_workers=1) as reader, backup_client(tmp_path) as client:
         with client.websocket_connect("ws://scsd.test/api/v1/status", headers={"Origin": "http://scsd.test"}) as status:
-            assert reader.submit(status.receive_json).result(timeout=10) == idle_status
+            initial = reader.submit(status.receive_json).result(timeout=10)
+            last_error = client.get("/api/v1/status").json()["last_error"]
+            assert initial == {**idle_status, "last_error": last_error}
+            assert last_error["code"] == err_enum.NO_SESSION.value
             process = subprocess.Popen(
                 [sys.executable, "-c", script, "-f", str(conf), "--ipc"],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -302,6 +340,7 @@ def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, monkeyp
                 # Windows virtualenv launchers can run Python in a child process.
                 downloader_pid = int(reader.submit(process.stdout.readline).result(timeout=10))
                 assert reader.submit(status.receive_json).result(timeout=10) == {"running": True, "pid": downloader_pid}
+                assert read_last_error(tmp_path) is None
                 response = client.get("/api/v1/status")
                 assert response.json() == {"running": True}
                 assert response.headers["cache-control"] == "no-store"
