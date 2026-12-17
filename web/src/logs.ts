@@ -1,13 +1,17 @@
-export function setupLogViewer(logsUrl, getJson) {
-  const selector = document.querySelector("#log-file");
-  const autoRefresh = document.querySelector("#log-auto-refresh");
-  const status = document.querySelector("#logs-status");
-  const contents = document.querySelector("#log-contents");
+import { errorMessage, getJson } from "./api.js";
+import type { LogChunk } from "./api.js";
+import { element } from "./dom.js";
+
+export function setupLogViewer(logsUrl: URL) {
+  const selector = element<HTMLSelectElement>("#log-file");
+  const autoRefresh = element<HTMLInputElement>("#log-auto-refresh");
+  const status = element("#logs-status");
+  const contents = element("#log-contents");
   let active = false;
-  let request;
-  let timer;
+  let request: AbortController | null = null;
+  let timer: number | undefined;
   let loadedFile = "";
-  let cursor;
+  let cursor: { id: string; offset: number } | null = null;
 
   function cancelRefresh() {
     clearTimeout(timer);
@@ -15,7 +19,7 @@ export function setupLogViewer(logsUrl, getJson) {
     request = null;
   }
 
-  function showFiles(files) {
+  function showFiles(files: string[]) {
     const existing = Array.from(selector.options, (option) => option.value);
     if (files.length !== existing.length || files.some((name, index) => name !== existing[index])) {
       const selected = selector.value;
@@ -25,7 +29,7 @@ export function setupLogViewer(logsUrl, getJson) {
     selector.disabled = files.length === 0;
   }
 
-  function selectFile(name) {
+  function selectFile(name: string) {
     if (name === loadedFile) return;
     loadedFile = name;
     cursor = null;
@@ -40,7 +44,7 @@ export function setupLogViewer(logsUrl, getJson) {
     const { signal } = request;
     const paused = () => signal.aborted || (following && !autoRefresh.checked);
     try {
-      const files = await getJson(logsUrl, signal);
+      const files = await getJson<string[]>(logsUrl, signal);
       if (paused()) return;
       showFiles(files);
       selectFile(selector.value);
@@ -50,13 +54,13 @@ export function setupLogViewer(logsUrl, getJson) {
       }
 
       const url = new URL(`./logs/${encodeURIComponent(loadedFile)}`, logsUrl);
-      let chunk;
+      let chunk: LogChunk;
       do {
         if (cursor) {
           url.searchParams.set("file_id", cursor.id);
-          url.searchParams.set("offset", cursor.offset);
+          url.searchParams.set("offset", String(cursor.offset));
         }
-        chunk = await getJson(url, signal);
+        chunk = await getJson<LogChunk>(url, signal);
         if (paused()) return;
 
         const atEnd = contents.scrollHeight - contents.scrollTop - contents.clientHeight < 16;
@@ -69,7 +73,7 @@ export function setupLogViewer(logsUrl, getJson) {
 
       status.textContent = contents.hidden ? "This log is empty." : "";
     } catch (error) {
-      if (!paused()) status.textContent = `Could not load logs. ${error.message}`;
+      if (!paused()) status.textContent = `Could not load logs. ${errorMessage(error)}`;
     } finally {
       if (!signal.aborted) {
         request = null;
@@ -90,7 +94,7 @@ export function setupLogViewer(logsUrl, getJson) {
     }
   });
 
-  return (visible) => {
+  return (visible: boolean) => {
     if (active === visible) return;
     active = visible;
     if (active) refresh();

@@ -140,3 +140,5 @@ scsd.conf
 .scsd-ipc-*.tmp
 docker_vol/
 .sentry/
+/web/node_modules/
+/steamCloudSaveDownloader/api/static/js/

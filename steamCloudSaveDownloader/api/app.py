@@ -13,6 +13,14 @@ from .settings import ConfigSettings, router as settings_router
 STATIC_DIR = Path(__file__).with_name("static")
 
 
+class BrowserAssets(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if path.endswith(".js"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(
     save_dir: str | Path = Defaults["General"]["save_dir"][1],
     *,
@@ -24,7 +32,7 @@ def create_app(
     app.include_router(router, prefix="/api/v1")
     app.include_router(logs_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
-    app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
+    app.mount("/assets", BrowserAssets(directory=STATIC_DIR), name="assets")
 
     @app.get("/", include_in_schema=False, response_class=FileResponse)
     def backup_browser():

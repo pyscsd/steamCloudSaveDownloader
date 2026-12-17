@@ -1,29 +1,41 @@
 import { setupLogViewer } from "./logs.js";
-import { setupSettings } from "./settings.js?v=2";
+import { setupSettings } from "./settings.js";
+import { errorMessage, getJson } from "./api.js";
+import type { DownloaderStatus, DownloadProgress, SaveFile, SaveFileInfo, SteamApp } from "./api.js";
+import { element } from "./dom.js";
+
+interface SaveFolder {
+  folders: Map<string, SaveFolder>;
+  files: SaveFile[];
+}
+
+interface GameSearchIndex {
+  search(query: string): { refIndex: number }[];
+}
 
 const api = new URL("./api/v1/apps", location.href).href;
-const gamesTable = document.querySelector("#games");
-const gameEntry = document.querySelector("#game-entry");
-const folderEntry = document.querySelector("#folder-entry");
-const fileEntry = document.querySelector("#file-entry");
-const versionList = document.querySelector("#version-list");
-const status = document.querySelector("#games-status");
+const gamesTable = element<HTMLTableElement>("#games");
+const gameEntry = element<HTMLTemplateElement>("#game-entry");
+const folderEntry = element<HTMLTemplateElement>("#folder-entry");
+const fileEntry = element<HTMLTemplateElement>("#file-entry");
+const versionList = element<HTMLTemplateElement>("#version-list");
+const status = element("#games-status");
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
 });
 
 function setupSidebar() {
-  const sidebar = document.querySelector("#sidebar");
-  const toggle = document.querySelector("#sidebar-toggle");
-  const tabs = Array.from(sidebar.querySelectorAll('[role="tab"]'));
-  const panels = tabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
+  const sidebar = element("#sidebar");
+  const toggle = element<HTMLButtonElement>("#sidebar-toggle");
+  const tabs = Array.from(sidebar.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const panels = tabs.map((tab) => element(`#${tab.getAttribute("aria-controls")}`));
   const tabHashes = tabs.map((tab) => `#${tab.id.replace(/-tab$/, "")}`);
   const watchStatus = setupStatusUpdates();
-  const watchLogs = setupLogViewer(new URL("./logs", api), getJson);
+  const watchLogs = setupLogViewer(new URL("./logs", api));
   const showSettings = setupSettings(new URL("./settings", api));
 
-  function setExpanded(expanded) {
+  function setExpanded(expanded: boolean) {
     if (!expanded && sidebar.contains(document.activeElement)) toggle.focus();
     sidebar.hidden = !expanded;
     toggle.setAttribute("aria-expanded", String(expanded));
@@ -32,7 +44,7 @@ function setupSidebar() {
     toggle.title = label;
   }
 
-  function selectTab(index) {
+  function selectTab(index: number) {
     tabs.forEach((tab, tabIndex) => {
       const selected = index === tabIndex;
       tab.setAttribute("aria-selected", String(selected));
@@ -49,11 +61,12 @@ function setupSidebar() {
     selectTab(index === -1 ? 0 : index);
   }
 
-  toggle.addEventListener("click", () => setExpanded(sidebar.hidden));
+  toggle.addEventListener("click", () => setExpanded(Boolean(sidebar.hidden)));
   tabs.forEach((tab, index) => tab.addEventListener("click", () => {
     location.hash = tabHashes[index];
   }));
   sidebar.addEventListener("keydown", (event) => {
+    if (!(event.target instanceof HTMLButtonElement)) return;
     const index = tabs.indexOf(event.target);
     if (index === -1) return;
 
@@ -77,33 +90,33 @@ function setupSidebar() {
 }
 
 function setupStatusUpdates() {
-  const output = document.querySelector("#downloader-status");
-  const outputText = output.querySelector("#downloader-status-text");
-  const nextRun = document.querySelector("#next-run");
-  const nextRunTime = document.querySelector("#next-run-time");
-  const runProgress = document.querySelector("#run-progress");
-  const progressBar = document.querySelector("#overall-progress");
-  const progressCount = document.querySelector("#progress-count");
-  const activity = document.querySelector("#run-activity");
-  const game = document.querySelector("#current-game");
-  const file = document.querySelector("#current-file");
-  const fileActivity = document.querySelector("#file-activity");
+  const output = element("#downloader-status");
+  const outputText = element("#downloader-status-text", output);
+  const nextRun = element("#next-run");
+  const nextRunTime = element<HTMLTimeElement>("#next-run-time");
+  const runProgress = element("#run-progress");
+  const progressBar = element<HTMLProgressElement>("#overall-progress");
+  const progressCount = element("#progress-count");
+  const activity = element("#run-activity");
+  const game = element("#current-game");
+  const file = element("#current-file");
+  const fileActivity = element("#file-activity");
   const url = new URL("./status", api);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   let active = false;
-  let socket;
-  let retry;
+  let socket: WebSocket | null = null;
+  let retry: number | undefined;
 
-  function updateText(element, text) {
+  function updateText(element: HTMLElement, text: string) {
     if (element.textContent !== text) element.textContent = text;
   }
 
-  function showStatus(state, text) {
+  function showStatus(state: "running" | "idle" | "checking" | "disconnected", text: string) {
     if (output.dataset.state !== state) output.dataset.state = state;
     updateText(outputText, text);
   }
 
-  function showProgress(progress) {
+  function showProgress(progress?: DownloadProgress) {
     runProgress.hidden = !progress;
     if (!progress) {
       activity.hidden = true;
@@ -134,33 +147,39 @@ function setupStatusUpdates() {
     socket = connection;
     connection.addEventListener("message", (event) => {
       if (socket !== connection) return;
-      const { running, pid, progress, next_run_at } = JSON.parse(event.data);
-      const processLabel = pid == null ? "scsd" : `scsd (PID ${pid})`;
-      showStatus(running ? "running" : "idle", running ? `${processLabel} is running.` : "scsd is not running.");
-      nextRun.hidden = running || !next_run_at;
-      if (!nextRun.hidden) {
-        nextRunTime.dateTime = next_run_at;
-        nextRunTime.textContent = dateFormat.format(new Date(next_run_at));
+      const update: DownloaderStatus = JSON.parse(event.data);
+      if (update.running) {
+        const processLabel = update.pid == null ? "scsd" : `scsd (PID ${update.pid})`;
+        showStatus("running", `${processLabel} is running.`);
+        nextRun.hidden = true;
+        showProgress(update.progress);
+      } else {
+        showStatus("idle", "scsd is not running.");
+        nextRun.hidden = !update.next_run_at;
+        if (update.next_run_at) {
+          nextRunTime.dateTime = update.next_run_at;
+          nextRunTime.textContent = dateFormat.format(new Date(update.next_run_at));
+        }
+        showProgress();
       }
-      showProgress(running ? progress : null);
     });
     connection.addEventListener("close", () => {
       if (socket !== connection) return;
       socket = null;
       showStatus("disconnected", "Status connection lost. Reconnecting…");
       nextRun.hidden = true;
-      showProgress(null);
+      showProgress();
       retry = setTimeout(connect, 2000);
     });
   }
 
-  return (visible) => {
+  return (visible: boolean) => {
     if (active === visible) return;
     active = visible;
     if (active) {
       showStatus("checking", "Checking scsd status…");
       nextRun.hidden = true;
-      showProgress(null);
+      showProgress();
       connect();
     } else {
       clearTimeout(retry);
@@ -171,15 +190,7 @@ function setupStatusUpdates() {
   };
 }
 
-async function getJson(url, signal) {
-  const response = await fetch(url, { signal, cache: "no-store" });
-  if (!response.ok) {
-    throw new Error(`Request failed (${response.status})`);
-  }
-  return response.json();
-}
-
-function message(text) {
+function message(text: string) {
   const element = document.createElement("p");
   element.className = "message";
   element.setAttribute("role", "status");
@@ -187,9 +198,9 @@ function message(text) {
   return element;
 }
 
-function loadPanel(panel, content, label) {
-  let request;
-  return async (open) => {
+function loadPanel(panel: HTMLElement, content: (signal: AbortSignal) => Promise<Node>, label: string) {
+  let request: AbortController | undefined;
+  return async (open: boolean) => {
     request?.abort();
     if (!open) return;
 
@@ -201,16 +212,16 @@ function loadPanel(panel, content, label) {
       if (!signal.aborted) panel.replaceChildren(result);
     } catch (error) {
       if (!signal.aborted) {
-        panel.replaceChildren(message(`Could not load ${label}. ${error.message}`));
+        panel.replaceChildren(message(`Could not load ${label}. ${errorMessage(error)}`));
       }
     }
   };
 }
 
-function renderVersions(file, fileUrl) {
+function renderVersions(file: SaveFileInfo, fileUrl: string) {
   if (!file.versions.length) return message("No backup versions for this file.");
 
-  const table = versionList.content.firstElementChild.cloneNode(true);
+  const table = element<HTMLTableElement>("table", versionList.content).cloneNode(true) as HTMLTableElement;
   table.setAttribute("aria-label", `Backup versions for ${file.filename}`);
   for (const version of file.versions) {
     const name = version.version_num === 0 ? "Latest" : `Version ${version.version_num}`;
@@ -231,64 +242,66 @@ function renderVersions(file, fileUrl) {
   return table;
 }
 
-function renderFile(save, filesUrl) {
-  const item = fileEntry.content.firstElementChild.cloneNode(true);
-  const details = item.firstElementChild;
-  details.querySelector(".save-name").textContent = save.filename;
+function renderFile(save: SaveFile, filesUrl: string) {
+  const item = element<HTMLLIElement>("li", fileEntry.content).cloneNode(true) as HTMLLIElement;
+  const details = element<HTMLDetailsElement>("details", item);
+  element(".save-name", details).textContent = save.filename;
 
   const fileUrl = `${filesUrl}/${save.file_id}`;
-  const loadVersions = loadPanel(details.querySelector(".file-versions"), async (signal) => {
-    const file = await getJson(fileUrl, signal);
+  const loadVersions = loadPanel(element(".file-versions", details), async (signal) => {
+    const file = await getJson<SaveFileInfo>(fileUrl, signal);
     return renderVersions(file, fileUrl);
   }, "backup versions");
   details.addEventListener("toggle", () => loadVersions(details.open));
   return item;
 }
 
-function renderFolder(folder, filesUrl) {
+function renderFolder(folder: SaveFolder, filesUrl: string) {
   const list = document.createElement("ul");
   list.className = "save-tree";
   list.setAttribute("role", "list");
 
   for (const [name, child] of folder.folders) {
-    const item = folderEntry.content.firstElementChild.cloneNode(true);
-    item.querySelector(".save-name").textContent = name;
-    item.firstElementChild.append(renderFolder(child, filesUrl));
+    const item = element<HTMLLIElement>("li", folderEntry.content).cloneNode(true) as HTMLLIElement;
+    element(".save-name", item).textContent = name;
+    element("details", item).append(renderFolder(child, filesUrl));
     list.append(item);
   }
   for (const save of folder.files) list.append(renderFile(save, filesUrl));
   return list;
 }
 
-function renderSaveTree(saves, filesUrl) {
-  const rootFolder = { folders: new Map(), files: [] };
+function renderSaveTree(saves: SaveFile[], filesUrl: string) {
+  const rootFolder: SaveFolder = { folders: new Map(), files: [] };
   for (const save of saves) {
     let folder = rootFolder;
     for (const name of save.path.split(/[\\/]/)) {
       if (!name || name === ".") continue;
-      if (!folder.folders.has(name)) {
-        folder.folders.set(name, { folders: new Map(), files: [] });
+      let child = folder.folders.get(name);
+      if (!child) {
+        child = { folders: new Map(), files: [] };
+        folder.folders.set(name, child);
       }
-      folder = folder.folders.get(name);
+      folder = child;
     }
     folder.files.push(save);
   }
   return renderFolder(rootFolder, filesUrl);
 }
 
-function renderGame(game) {
-  const entry = gameEntry.content.cloneNode(true);
-  const toggle = entry.querySelector(".game-toggle");
-  const detailRow = entry.querySelector(".game-details");
-  const panel = entry.querySelector(".game-panel");
-  toggle.querySelector(".game-name").textContent = game.name;
-  entry.querySelector(".app-id").textContent = game.app_id;
+function renderGame(game: SteamApp) {
+  const entry = gameEntry.content.cloneNode(true) as DocumentFragment;
+  const toggle = element<HTMLButtonElement>(".game-toggle", entry);
+  const detailRow = element<HTMLTableRowElement>(".game-details", entry);
+  const panel = element(".game-panel", entry);
+  element(".game-name", toggle).textContent = game.name;
+  element(".app-id", entry).textContent = String(game.app_id);
   detailRow.id = `game-${game.app_id}-details`;
   toggle.setAttribute("aria-controls", detailRow.id);
 
   const filesUrl = `${api}/${game.app_id}/files`;
   const loadFiles = loadPanel(panel, async (signal) => {
-    const saves = await getJson(filesUrl, signal);
+    const saves = await getJson<SaveFile[]>(filesUrl, signal);
     if (!saves.length) return message("No save files for this game.");
 
     const content = document.createDocumentFragment();
@@ -299,7 +312,7 @@ function renderGame(game) {
   }, "save files");
 
   toggle.addEventListener("click", () => {
-    const expanded = detailRow.hidden;
+    const expanded = Boolean(detailRow.hidden);
     toggle.setAttribute("aria-expanded", String(expanded));
     detailRow.hidden = !expanded;
     loadFiles(expanded);
@@ -307,11 +320,11 @@ function renderGame(game) {
   return entry;
 }
 
-function setupGameSearch(games, rows) {
-  const search = document.querySelector("#game-search");
-  const input = document.querySelector("#game-query");
-  const clear = document.querySelector("#clear-game-search");
-  let fuse;
+function setupGameSearch(games: SteamApp[], rows: HTMLTableRowElement[]) {
+  const search = element("#game-search");
+  const input = element<HTMLInputElement>("#game-query");
+  const clear = element<HTMLButtonElement>("#clear-game-search");
+  let fuse: GameSearchIndex | undefined;
 
   function filterGames() {
     const query = input.value.trim().toLowerCase();
@@ -339,15 +352,17 @@ function setupGameSearch(games, rows) {
   search.hidden = false;
   filterGames();
 
-  const fuseModule = document.querySelector("#fuse-module");
-  import(fuseModule.href).then(({ default: Fuse }) => {
-    fuse = new Fuse(games, {
-      keys: ["name"],
-      threshold: 0.4,
-      ignoreLocation: true,
-      ignoreDiacritics: true,
-      shouldSort: false,
-    });
+  const fuseModule = element<HTMLLinkElement>("#fuse-module");
+  const options = {
+    keys: ["name"],
+    threshold: 0.4,
+    ignoreLocation: true,
+    ignoreDiacritics: true,
+    shouldSort: false,
+  };
+  const library: Promise<{ default: new (games: SteamApp[], config: typeof options) => GameSearchIndex }> = import(fuseModule.href);
+  library.then(({ default: Fuse }) => {
+    fuse = new Fuse(games, options);
     filterGames();
   }).catch(() => {
     // Keep using substring matching if the CDN is unavailable.
@@ -356,7 +371,7 @@ function setupGameSearch(games, rows) {
 
 async function loadGames() {
   try {
-    const games = await getJson(api);
+    const games = await getJson<SteamApp[]>(api);
     if (!games.length) {
       status.textContent = "No backups found. Run scsd with this save directory to create backups.";
       return;
@@ -364,13 +379,13 @@ async function loadGames() {
 
     const rows = games.map((game) => {
       const entry = renderGame(game);
-      const row = entry.querySelector(".game-row");
+      const row = element<HTMLTableRowElement>(".game-row", entry);
       gamesTable.tBodies[0].append(entry);
       return row;
     });
     setupGameSearch(games, rows);
   } catch (error) {
-    status.textContent = `Could not load games. ${error.message}`;
+    status.textContent = `Could not load games. ${errorMessage(error)}`;
   }
 }
 

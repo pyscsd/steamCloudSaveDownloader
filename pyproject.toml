@@ -37,6 +37,9 @@ source = "vcs"
 [tool.hatch.version.raw-options]
 git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "v[0-9]*"]
 
+[tool.hatch.build]
+artifacts = ["/steamCloudSaveDownloader/api/static/js/*.js"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["steamCloudSaveDownloader"]
 core-metadata-version = "2.4"

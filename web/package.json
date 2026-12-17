@@ -1,0 +1,10 @@
+{
+  "name": "scsd-web",
+  "private": true,
+  "scripts": {
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}

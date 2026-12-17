@@ -1,17 +1,32 @@
-export function setupSettings(url) {
-  const form = document.querySelector("#settings-form");
-  const status = document.querySelector("#settings-status");
-  const dialog = document.querySelector("#settings-confirm");
-  const save = document.querySelector("#settings-save");
-  const tabs = Array.from(form.querySelectorAll('[role="tab"]'));
-  const panels = tabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
-  const fields = form.elements;
-  let revision;
-  let savedAppIds;
-  let loading = false;
-  let pending;
+import { errorMessage } from "./api.js";
+import type { Settings } from "./api.js";
+import { element } from "./dom.js";
 
-  function selectTab(index) {
+export function setupSettings(url: URL) {
+  const form = element<HTMLFormElement>("#settings-form");
+  const status = element("#settings-status");
+  const dialog = element<HTMLDialogElement>("#settings-confirm");
+  const save = element<HTMLButtonElement>("#settings-save");
+  const tabs = Array.from(form.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const panels = tabs.map((tab) => element(`#${tab.getAttribute("aria-controls")}`, form));
+  const fields = {
+    save_dir: element<HTMLInputElement>("#settings-save-dir", form),
+    rotation: element<HTMLInputElement>("#settings-rotation", form),
+    log_level: element<HTMLSelectElement>("#settings-log-level", form),
+    mode: element<HTMLSelectElement>("#settings-mode", form),
+    app_ids: element<HTMLTextAreaElement>("#settings-app-ids", form),
+    notify_if_no_change: element<HTMLInputElement>('[name="notify_if_no_change"]', form),
+    notifier: element<HTMLSelectElement>("#settings-notifier", form),
+    webhook: element<HTMLInputElement>("#settings-webhook", form),
+    path: element<HTMLInputElement>("#settings-script-path", form),
+    level: element<HTMLSelectElement>("#settings-level", form),
+  };
+  let revision: string | null = null;
+  let savedAppIds: number[] = [];
+  let loading = false;
+  let pending: Settings | null = null;
+
+  function selectTab(index: number) {
     tabs.forEach((tab, tabIndex) => {
       const selected = index === tabIndex;
       tab.setAttribute("aria-selected", String(selected));
@@ -39,9 +54,9 @@ export function setupSettings(url) {
     });
   });
 
-  function setFieldVisible(field, visible) {
+  function setFieldVisible(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, visible: boolean) {
     field.disabled = !visible;
-    field.parentElement.hidden = !visible;
+    if (field.parentElement) field.parentElement.hidden = !visible;
   }
 
   function updateConditionalFields() {
@@ -51,32 +66,38 @@ export function setupSettings(url) {
     setFieldVisible(fields.level, fields.notifier.value !== "");
   }
 
-  function loadFields(values) {
+  function loadFields(values: Settings) {
     if (![0, 1, 2, 3].includes(values.log_level)) {
-      fields.log_level.add(new Option(`Debug (${values.log_level})`, values.log_level));
+      fields.log_level.add(new Option(`Debug (${values.log_level})`, String(values.log_level)));
     }
     if (![0, 1, 2, 3].includes(values.level)) {
-      fields.level.add(new Option(`Level ${values.level}`, values.level));
+      fields.level.add(new Option(`Level ${values.level}`, String(values.level)));
     }
-    for (const [name, value] of Object.entries(values)) {
-      const field = fields.namedItem(name);
-      if (field.type === "checkbox") field.checked = value;
-      else field.value = Array.isArray(value) ? value.join(", ") : value;
-    }
+    fields.save_dir.value = values.save_dir;
+    fields.rotation.value = String(values.rotation);
+    fields.log_level.value = String(values.log_level);
+    fields.mode.value = values.mode;
+    fields.app_ids.value = values.app_ids.join(", ");
+    fields.notify_if_no_change.checked = values.notify_if_no_change;
+    fields.notifier.value = values.notifier;
+    fields.webhook.value = values.webhook;
+    fields.path.value = values.path;
+    fields.level.value = String(values.level);
     updateConditionalFields();
   }
 
-  async function request(options = {}) {
+  async function request(options: RequestInit = {}): Promise<Settings> {
     const response = await fetch(url, { ...options, cache: "no-store" });
-    const values = await response.json();
+    const values: unknown = await response.json();
     if (!response.ok) {
-      let message = values.detail;
-      if (Array.isArray(message)) message = message[0]?.msg?.replace(/^Value error, /, "");
+      const { detail } = values as { detail?: string | { msg: string }[] };
+      const message = Array.isArray(detail) ? detail[0]?.msg.replace(/^Value error, /, "") : detail;
       throw new Error(message || `Request failed (${response.status}).`);
     }
+    const settings = values as Settings;
     revision = response.headers.get("ETag");
-    savedAppIds = values.app_ids;
-    return values;
+    savedAppIds = settings.app_ids;
+    return settings;
   }
 
   async function load() {
@@ -88,7 +109,7 @@ export function setupSettings(url) {
       form.hidden = false;
       status.textContent = "";
     } catch (error) {
-      status.textContent = error.message;
+      status.textContent = errorMessage(error);
     } finally {
       loading = false;
     }
@@ -102,9 +123,10 @@ export function setupSettings(url) {
     const ids = fields.app_ids.value.trim().split(/[\s,]+/).filter(Boolean);
     const invalidIds = ids.some((id) => !/^\d+$/.test(id) || Number(id) < 1 || Number(id) > 4294967295);
     fields.app_ids.setCustomValidity(invalidIds ? "Enter positive Steam AppIDs separated by commas or spaces." : "");
-    const invalid = form.querySelector(":is(input, select, textarea):invalid");
+    const invalid = form.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(":is(input, select, textarea):invalid");
     if (invalid) {
-      selectTab(panels.indexOf(invalid.closest('[role="tabpanel"]')));
+      const panel = invalid.closest<HTMLElement>('[role="tabpanel"]');
+      if (panel) selectTab(panels.indexOf(panel));
       invalid.reportValidity();
       return;
     }
@@ -112,10 +134,10 @@ export function setupSettings(url) {
       save_dir: fields.save_dir.value.trim(),
       rotation: fields.rotation.valueAsNumber,
       log_level: Number(fields.log_level.value),
-      mode: fields.mode.value,
+      mode: fields.mode.value as Settings["mode"],
       app_ids: fields.app_ids.disabled ? savedAppIds : ids.map(Number),
       notify_if_no_change: fields.notify_if_no_change.checked,
-      notifier: fields.notifier.value,
+      notifier: fields.notifier.value as Settings["notifier"],
       webhook: fields.webhook.value.trim(),
       path: fields.path.value.trim(),
       level: Number(fields.level.value),
@@ -127,7 +149,7 @@ export function setupSettings(url) {
   dialog.addEventListener("close", async () => {
     const values = pending;
     pending = null;
-    if (dialog.returnValue !== "save") return;
+    if (dialog.returnValue !== "save" || !values || !revision) return;
     save.disabled = true;
     status.textContent = "Saving settings…";
     try {
@@ -138,7 +160,7 @@ export function setupSettings(url) {
       });
       status.textContent = "Settings saved. Changes will apply on the next downloader run.";
     } catch (error) {
-      status.textContent = error.message;
+      status.textContent = errorMessage(error);
     } finally {
       save.disabled = false;
     }

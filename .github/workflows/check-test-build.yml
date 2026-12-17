@@ -73,6 +73,14 @@ jobs:
           ruff check --select=E9,F63,F7,F82 --target-version=py312 .
           # default set of ruff rules with GitHub Annotations
           ruff check --target-version=py312 .
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build browser scripts
+        run: |
+          npm ci --prefix web
+          npm run build --prefix web
       - name: Run Tests
         run: |
           python -m pytest

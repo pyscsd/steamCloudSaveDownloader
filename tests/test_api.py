@@ -97,7 +97,12 @@ def test_empty_backup_directory_is_not_created(tmp_path, backup_client):
         page = client.get("/").text
         assert '<table id="games"' in page
         assert 'aria-expanded="false"' in page
-        assert client.get("/assets/browser.js").status_code == 200
+        for script in ("api", "browser", "dom", "logs", "settings", "theme"):
+            asset = client.get(f"/assets/js/{script}.js")
+            assert asset.status_code == 200
+            assert asset.headers["Cache-Control"] == "no-cache"
+        assert './assets/js/browser.js' in page
+        assert './assets/js/theme.js' in page
         assert client.get("/assets/styles.css").status_code == 200
         assert client.get("/openapi.json").status_code == 200
 
