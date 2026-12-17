@@ -1,7 +1,7 @@
 import { setupLogViewer } from "./logs.js";
 import { setupSettings } from "./settings.js";
 import { errorMessage, getJson } from "./api.js";
-import type { DownloaderStatus, DownloadProgress, SaveFile, SaveFileInfo, SteamApp } from "./api.js";
+import type { DownloaderStatus, DownloadProgress, SaveFile, SaveFileInfo, SteamApp, SteamSessionStatus } from "./api.js";
 import { element } from "./dom.js";
 
 interface SaveFolder {
@@ -183,6 +183,32 @@ function setupStatusUpdates() {
       connection?.close();
     }
   };
+}
+
+async function checkSteamSession() {
+  const indicator = element("#steam-session-status");
+  const indicatorText = element("#steam-session-status-text", indicator);
+  const messages: Record<SteamSessionStatus["status"], string> = {
+    not_logged_in: "Not logged in to Steam.",
+    expired: "Steam session expired.",
+    refreshed: "Steam session refreshed successfully.",
+    unavailable: "Unable to check the Steam session.",
+    skipped: "Steam session check skipped while scsd is running.",
+  };
+
+  let state: SteamSessionStatus["status"] = "unavailable";
+  try {
+    const response = await fetch(new URL("./session-status", api), { method: "POST", cache: "no-store" });
+    if (response.ok) {
+      const result: SteamSessionStatus = await response.json();
+      if (Object.hasOwn(messages, result.status)) state = result.status;
+    }
+  } catch {
+    // Keep the unavailable state if the web server could not be reached.
+  }
+
+  indicator.dataset.state = state;
+  indicatorText.textContent = messages[state];
 }
 
 function message(text: string) {
@@ -385,4 +411,5 @@ async function loadGames() {
 }
 
 setupSidebar();
+checkSteamSession();
 loadGames();

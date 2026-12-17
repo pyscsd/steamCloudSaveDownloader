@@ -1,4 +1,6 @@
 from http import HTTPStatus
+from tempfile import mkstemp
+from filelock import FileLock
 from steampy.login import LoginExecutor
 from steampy import guard
 from steampy.models import SteamUrl
@@ -58,7 +60,7 @@ def _fetch_rsa_params_override(self, current_number_of_repetitions: int = 0) -> 
     raise ApiException(f'Could not obtain rsa-key. Status code: {response.status_code}')
 LoginExecutor._fetch_rsa_params = _fetch_rsa_params_override
 
-def _perform_redirects_override(self, response_dict: dict) -> None:
+def _perform_redirects_override(self, response_dict: dict, *, timeout=None) -> None:
     parameters = response_dict.get('transfer_info')
     if parameters is None:
         raise Exception('Cannot perform redirects after login, no parameters fetched')
@@ -68,11 +70,11 @@ def _perform_redirects_override(self, response_dict: dict) -> None:
             key: (None, str(value))
             for key, value in pass_data['params'].items()
         }
-        self.session.post(pass_data['url'], files = multipart_fields)
+        self.session.post(pass_data['url'], files=multipart_fields, timeout=timeout)
 LoginExecutor._perform_redirects = _perform_redirects_override
 
 from requests import Response
-def _finalize_login_override(self) -> Response:
+def _finalize_login_override(self, *, timeout=None) -> Response:
     community_domain = SteamUrl.COMMUNITY_URL[8:]
     sessionid = self.session.cookies.get_dict(domain=community_domain)['sessionid']
     redir = f'{SteamUrl.COMMUNITY_URL}/login/home/?goto='
@@ -85,7 +87,7 @@ def _finalize_login_override(self) -> Response:
         'Referer': redir,
         'Origin': 'https://steamcommunity.com'
     }
-    return self.session.post("https://login.steampowered.com/jwt/finalizelogin", headers = headers, files = files)
+    return self.session.post("https://login.steampowered.com/jwt/finalizelogin", headers=headers, files=files, timeout=timeout)
 LoginExecutor._finalize_login = _finalize_login_override
 
 class auth:
@@ -140,30 +142,45 @@ class auth:
         del self.login_executor.username
         self.login_executor.password = ""
         del self.login_executor.password
-        prev_umask = os.umask(0O0077)
-        with open(self.get_session_path(), 'wb') as f:
-            pickle.dump(self.login_executor, f)
-        os.umask(prev_umask)
+        session_path = pathlib.Path(self.get_session_path()).resolve()
+        with FileLock(f"{session_path}.lock"):
+            self._save_session(session_path)
         print("Login success. Please rerun scsd to start downloading")
 
     def get_session_path(self):
         return os.path.join(self.data_dir, auth.s_session_filename)
 
-    def refresh_session(self):
-        if not os.path.isfile(self.get_session_path()):
-            raise err(err_enum.NO_SESSION)
-
-        logger.info('Refreshing session')
-
-        with open(self.get_session_path(), 'rb') as f:
-            self.login_executor = pickle.load(f)
-
+    def _save_session(self, session_path: pathlib.Path):
+        fd, name = mkstemp(dir=session_path.parent, prefix=".scsd-session-")
+        temporary = pathlib.Path(name)
         try:
-            self.login_executor._perform_redirects(self.login_executor._finalize_login().json())
-        except Exception as e:
-            err_ = err(err_enum.REFRESH_FAIL)
-            err_.set_additional_info(" Info: " + str(e))
-            raise err_
+            with os.fdopen(fd, 'wb') as f:
+                pickle.dump(self.login_executor, f)
+            temporary.replace(session_path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
-        with open(self.get_session_path(), 'wb') as f:
-            pickle.dump(self.login_executor, f)
+    def refresh_session(self, *, timeout: float | None = None):
+        session_path = pathlib.Path(self.get_session_path()).resolve()
+        try:
+            session_path.stat()
+        except FileNotFoundError as exc:
+            raise err(err_enum.NO_SESSION) from exc
+
+        with FileLock(f"{session_path}.lock", timeout=-1 if timeout is None else timeout):
+            try:
+                with session_path.open('rb') as f:
+                    self.login_executor = pickle.load(f)
+            except FileNotFoundError as exc:
+                raise err(err_enum.NO_SESSION) from exc
+
+            logger.info('Refreshing session')
+            try:
+                response = self.login_executor._finalize_login(timeout=timeout)
+                self.login_executor._perform_redirects(response.json(), timeout=timeout)
+            except Exception as exc:
+                error = err(err_enum.REFRESH_FAIL)
+                error.set_additional_info(" Info: " + str(exc))
+                raise error from exc
+
+            self._save_session(session_path)

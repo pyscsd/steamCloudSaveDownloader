@@ -25,6 +25,10 @@ export type DownloaderStatus =
   | { running: true; pid?: number; progress?: DownloadProgress }
   | { running: false; next_run_at?: string };
 
+export interface SteamSessionStatus {
+  status: "not_logged_in" | "expired" | "refreshed" | "unavailable" | "skipped";
+}
+
 export interface LogChunk {
   text: string;
   file_id: string;

@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from pathlib import Path
 import subprocess
 import sys
 
@@ -109,6 +110,68 @@ def test_empty_backup_directory_is_not_created(tmp_path, backup_client):
     assert not save_dir.exists()
 
 
+@pytest.mark.parametrize("state", ["refreshed", "expired", "unavailable"])
+def test_session_status_checks_once_and_rechecks_after_cache_expiry(tmp_path, backup_client, monkeypatch, state):
+    from requests.exceptions import Timeout
+
+    from steamCloudSaveDownloader.auth import auth
+    from steamCloudSaveDownloader.err import err, err_enum
+
+    session_file = tmp_path / auth.s_session_filename
+    clock = 0
+    running = False
+    calls = []
+
+    def refresh(login, *, timeout):
+        assert Path(login.get_session_path()) == session_file
+        assert timeout > 0
+        calls.append(timeout)
+        if state == "expired":
+            raise err(err_enum.REFRESH_FAIL)
+        if state == "unavailable":
+            raise err(err_enum.REFRESH_FAIL) from Timeout()
+        session_file.write_bytes(b"refreshed session")
+
+    monkeypatch.setattr(auth, "refresh_session", refresh)
+    monkeypatch.setattr("steamCloudSaveDownloader.api.session.monotonic", lambda: clock)
+    monkeypatch.setattr("steamCloudSaveDownloader.api.session.is_running", lambda _: running)
+    with backup_client(tmp_path) as client:
+        assert client.post("/api/v1/session-status").json() == {"status": "not_logged_in"}
+        assert not calls
+
+        session_file.write_bytes(b"saved session")
+        assert client.post("/api/v1/session-status", headers={"Origin": "http://other.test"}).status_code == 403
+        assert client.get("/api/v1/status").json() == {"running": False}
+        with client.websocket_connect("/api/v1/status") as updates:
+            assert updates.receive_json() == {"running": False}
+        assert not calls
+
+        running = True
+        assert client.post("/api/v1/session-status").json() == {"status": "skipped"}
+        assert not calls
+
+        running = False
+        response = client.post("/api/v1/session-status", headers={"Origin": "http://scsd.test"})
+        assert response.json() == {"status": state}
+        assert response.headers["Cache-Control"] == "no-store"
+        assert client.post("/api/v1/session-status").json() == {"status": state}
+        assert len(calls) == 1
+
+        running = True
+        assert client.post("/api/v1/session-status").json() == {"status": state}
+        clock += 31
+        assert client.post("/api/v1/session-status").json() == {"status": "skipped"}
+        assert len(calls) == 1
+
+        running = False
+        assert client.post("/api/v1/session-status").json() == {"status": state}
+        assert len(calls) == 2
+
+        session_file.unlink()
+        assert client.post("/api/v1/session-status").json() == {"status": "not_logged_in"}
+        assert len(calls) == 2
+
+
 def test_list_and_read_logs(tmp_path, backup_client):
     for name in ["scsd.log", "scsd.log.10", "scsd.log.2", "scsd.log.0", "scsd.log.config", "other.log"]:
         (tmp_path / name).write_bytes(f"Contents of {name}\n".encode())
@@ -213,6 +276,8 @@ def test_next_run_updates_while_idle(tmp_path, backup_client, monkeypatch):
 
 @pytest.mark.parametrize("abrupt", [False, True], ids=["normal-exit", "abrupt-exit"])
 def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, monkeypatch, abrupt):
+    from steamCloudSaveDownloader.auth import auth
+
     next_run = datetime(2026, 12, 16, 12, 39, tzinfo=UTC)
     monkeypatch.setattr("steamCloudSaveDownloader.api.router.next_scheduled_run", lambda: next_run)
     idle_status = {"running": False, "next_run_at": next_run.isoformat()}
@@ -240,6 +305,8 @@ def test_downloader_status_follows_ipc_lifetime(tmp_path, backup_client, monkeyp
                 response = client.get("/api/v1/status")
                 assert response.json() == {"running": True}
                 assert response.headers["cache-control"] == "no-store"
+                (tmp_path / auth.s_session_filename).write_bytes(b"test session")
+                assert client.post("/api/v1/session-status").json() == {"status": "skipped"}
 
                 if abrupt:
                     psutil.Process(downloader_pid).kill()

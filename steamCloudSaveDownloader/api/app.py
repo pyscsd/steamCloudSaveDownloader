@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from ..config import Defaults
 from .logs import router as logs_router
 from .router import router
+from .session import SessionStatus, router as session_router
 from .settings import ConfigSettings, router as settings_router
 
 
@@ -29,9 +30,11 @@ def create_app(
     app = FastAPI(title="Steam Cloud Save Downloader API", version="1.0.0")
     app.state.save_dir = Path(save_dir).resolve()
     app.state.config_settings = ConfigSettings(config_path) if config_path is not None else None
+    app.state.session_status = SessionStatus(app.state.save_dir)
     app.include_router(router, prefix="/api/v1")
     app.include_router(logs_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
+    app.include_router(session_router, prefix="/api/v1")
     app.mount("/assets", BrowserAssets(directory=STATIC_DIR), name="assets")
 
     @app.get("/", include_in_schema=False, response_class=FileResponse)
