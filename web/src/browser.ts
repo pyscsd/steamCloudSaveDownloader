@@ -97,18 +97,16 @@ function setupStatusUpdates() {
   const runProgress = element("#run-progress");
   const progressBar = element<HTMLProgressElement>("#overall-progress");
   const progressCount = element("#progress-count");
-  const activity = element("#run-activity");
-  const game = element("#current-game");
-  const file = element("#current-file");
-  const fileActivity = element("#file-activity");
+  const game = element("#current-game").appendChild(document.createTextNode(""));
+  const file = element("#current-file").appendChild(document.createTextNode(""));
   const url = new URL("./status", api);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   let active = false;
   let socket: WebSocket | null = null;
   let retry: number | undefined;
 
-  function updateText(element: HTMLElement, text: string) {
-    if (element.textContent !== text) element.textContent = text;
+  function updateText(node: Node, text: string) {
+    if (node.textContent !== text) node.textContent = text;
   }
 
   function showStatus(state: "running" | "idle" | "checking" | "disconnected", text: string) {
@@ -119,7 +117,8 @@ function setupStatusUpdates() {
   function showProgress(progress?: DownloadProgress) {
     runProgress.hidden = !progress;
     if (!progress) {
-      activity.hidden = true;
+      updateText(game, "");
+      updateText(file, "");
       return;
     }
 
@@ -131,15 +130,11 @@ function setupStatusUpdates() {
     updateText(progressCount, total_games ? `${completed_games} of ${total_games} games processed` : "No games to process.");
 
     // Keep the current game visible during the gap between progress reports for two games.
-    if (current_game) {
-      updateText(game, current_game);
-      activity.hidden = false;
-    } else if (completed_games >= total_games) {
-      activity.hidden = true;
+    if (current_game || completed_games >= total_games) {
+      updateText(game, current_game ?? "");
     }
 
-    fileActivity.hidden = !current_file;
-    updateText(file, current_file ?? "");
+    if (current_file) updateText(file, current_file);
   }
 
   function connect() {

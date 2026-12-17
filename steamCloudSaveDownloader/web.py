@@ -1,4 +1,4 @@
-from . import err
+from . import err, ipc
 from .err import err_enum
 from .parser import web_parser
 from enum import IntEnum
@@ -136,9 +136,9 @@ class web:
 
     @sleep_and_retry(sleep_and_retry.sleep_policy_e.EXP)
     def download_game_save(self, link:str, store_location:str, mtime: datetime.datetime):
-        with self.session.get(link, stream=True) as r:
+        with ipc.report_download(store_location), self.session.get(link, stream=True) as r:
             with open(store_location, 'wb') as f:
-                    shutil.copyfileobj(r.raw, f)
+                shutil.copyfileobj(r.raw, f)
 
         server_tz = ZoneInfo("America/Los_Angeles")
         delta = server_tz.utcoffset(mtime)

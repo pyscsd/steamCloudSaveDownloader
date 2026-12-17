@@ -24,6 +24,20 @@ logger = logging.getLogger("scsd")
 _progress_reporter = ContextVar("progress_reporter", default=None)
 
 
+@contextmanager
+def report_download(destination: str | Path):
+    report = _progress_reporter.get()
+    if report is None:
+        yield
+        return
+
+    report(current_file=Path(destination).name)
+    try:
+        yield
+    finally:
+        report(current_file=None)
+
+
 class DownloadProgress:
     """Track games and their downloads through the web client yielded to the loop."""
 
@@ -54,11 +68,7 @@ class DownloadProgress:
         return self._web.get_game_save(game_link)
 
     def download_game_save(self, link, store_location, mtime):
-        self._report(current_file=Path(store_location).name)
-        try:
-            return self._web.download_game_save(link, store_location, mtime)
-        finally:
-            self._report(current_file=None)
+        return self._web.download_game_save(link, store_location, mtime)
 
 
 class _ProgressState:

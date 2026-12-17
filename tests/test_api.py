@@ -271,14 +271,18 @@ def test_downloader_reports_current_download_and_overall_progress(tmp_path, back
     conf = tmp_path / "scsd.conf"
     conf.write_text(f"[General]\nsave_dir = {tmp_path}\n[Target]\nmode = include\nlist = 20,30\n", encoding="utf-8")
     script = """
+from contextlib import nullcontext
 from datetime import datetime
+from io import BytesIO
 import os
+from requests.exceptions import ConnectionError
 from types import SimpleNamespace
 from steamCloudSaveDownloader import __main__ as cli
 
-class SteamFixture:
+class SteamFixture(cli.web.web):
     def __init__(self, *_):
-        pass
+        self.session = SimpleNamespace(get=self.get)
+        self.first_attempt = True
 
     def get_list(self):
         return [
@@ -291,13 +295,17 @@ class SteamFixture:
         assert link != 'ignored'
         return [{'filename': link, 'path': 'profile', 'time': datetime(2025, 1, 1), 'link': link}]
 
-    def download_game_save(self, link, destination, mtime):
+    def get(self, link, *, stream):
+        assert stream
         input()
-        with open(destination, 'wb') as save:
-            save.write(b'fake save')
+        if link == 'slot.sav' and self.first_attempt:
+            self.first_attempt = False
+            raise ConnectionError('retry the first download')
+        return nullcontext(SimpleNamespace(raw=BytesIO(b'fake save')))
 
 cli.auth = lambda *_: SimpleNamespace(refresh_session=lambda: None, get_session_path=lambda: '')
 cli.web.web = SteamFixture
+cli.web.time = SimpleNamespace(sleep=lambda _: input())
 cli.notifier.create_instance = lambda *_, **__: SimpleNamespace(send=lambda *_: input() or True)
 print(os.getpid(), flush=True)
 cli.__main__()
@@ -312,7 +320,15 @@ cli.__main__()
             )
             try:
                 downloader_pid = int(reader.submit(process.stdout.readline).result(timeout=10))
-                for completed, game, file in [(0, "First game", "slot.sav"), (1, "Second game", "settings.sav"), (2, None, None)]:
+                for completed, game, file in [
+                    (0, "First game", None),
+                    (0, "First game", "slot.sav"),
+                    (0, "First game", None),
+                    (0, "First game", "slot.sav"),
+                    (1, "Second game", None),
+                    (1, "Second game", "settings.sav"),
+                    (2, None, None),
+                ]:
                     expected = {
                         "total_games": 2, "completed_games": completed,
                         "current_game": game, "current_file": file,
