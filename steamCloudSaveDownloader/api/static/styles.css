@@ -18,6 +18,7 @@ body { margin: 0; }
 main { max-width: 76rem; margin: 0 auto; padding: clamp(1rem, 5vw, 4rem); }
 header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.75rem; }
 .header-title { display: flex; align-items: center; gap: 0.75rem; min-inline-size: 0; }
+.header-icon { flex: none; }
 .header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem 1rem; }
 #sidebar-toggle, #theme-toggle { flex: none; inline-size: 2.5rem; block-size: 2.5rem; padding: 0; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; cursor: pointer; }
 #sidebar-toggle:hover, #theme-toggle:hover { background: var(--inset); }
