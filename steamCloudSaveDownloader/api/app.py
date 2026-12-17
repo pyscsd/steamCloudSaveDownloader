@@ -7,16 +7,23 @@ from fastapi.staticfiles import StaticFiles
 from ..config import Defaults
 from .logs import router as logs_router
 from .router import router
+from .settings import ConfigSettings, router as settings_router
 
 
 STATIC_DIR = Path(__file__).with_name("static")
 
 
-def create_app(save_dir: str | Path = Defaults["General"]["save_dir"][1]) -> FastAPI:
+def create_app(
+    save_dir: str | Path = Defaults["General"]["save_dir"][1],
+    *,
+    config_path: Path | None = None,
+) -> FastAPI:
     app = FastAPI(title="Steam Cloud Save Downloader API", version="1.0.0")
     app.state.save_dir = Path(save_dir).resolve()
+    app.state.config_settings = ConfigSettings(config_path) if config_path is not None else None
     app.include_router(router, prefix="/api/v1")
     app.include_router(logs_router, prefix="/api/v1")
+    app.include_router(settings_router, prefix="/api/v1")
     app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 
     @app.get("/", include_in_schema=False, response_class=FileResponse)
@@ -25,6 +32,7 @@ def create_app(save_dir: str | Path = Defaults["General"]["save_dir"][1]) -> Fas
             STATIC_DIR / "index.html",
             media_type="text/html",
             headers={
+                "Cache-Control": "no-cache",
                 "Content-Security-Policy": (
                     "default-src 'self'; "
                     "script-src 'self' https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs; "

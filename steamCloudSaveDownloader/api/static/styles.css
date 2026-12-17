@@ -30,7 +30,7 @@ h1 { margin: 0; font-size: clamp(1.55rem, 4vw, 2.4rem); line-height: 1.15; }
 h2 { margin: 0; padding: 1rem 1.25rem; font-size: 1.18rem; }
 h3 { margin: 0 0 0.55rem; font-size: 0.93rem; }
 a { color: var(--link); text-underline-offset: 0.2em; }
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, .view-panel:focus-visible, #log-contents:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, .view-panel:focus-visible, .settings-fields:focus-visible, #log-contents:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
 .app-layout { display: flex; align-items: flex-start; gap: 1.25rem; }
 #sidebar { flex: 0 0 11rem; padding: 0.4rem; }
@@ -51,6 +51,28 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 #clear-game-search:disabled { color: var(--muted); opacity: 0.65; }
 .message { margin: 0; line-height: 1.55; color: var(--muted); }
 .view-panel > .message:not(:empty) { padding: 0 1.25rem 1rem; }
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.25rem; padding: 0 1.25rem 1rem; }
+.settings-tabs { grid-column: 2; grid-row: 1; display: grid; align-self: start; gap: 0.2rem; padding-inline-start: 0.75rem; border-inline-start: 1px solid var(--border); }
+.settings-fields { grid-column: 1; grid-row: 1; max-inline-size: 30rem; min-inline-size: 0; }
+.settings-fields:not([hidden]), .settings-field:not([hidden]) { display: grid; gap: 0.45rem; align-content: start; }
+.settings-fields > label:not(:first-child), .settings-field, .settings-label { margin-block-start: 0.55rem; }
+.settings-label { display: flex; align-items: center; gap: 0.4rem; }
+.settings-help { position: relative; display: inline-flex; }
+.settings-help-icon { color: var(--link); line-height: 1; cursor: help; }
+.settings-help [role="tooltip"] { position: absolute; z-index: 1; inset-block-start: 100%; inset-inline-start: 0; inline-size: min(14rem, 60vw); visibility: hidden; padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); box-shadow: 0 0.15rem 0.45rem rgb(0 0 0 / 0.16); font-size: 0.85rem; }
+.settings-help:hover [role="tooltip"] { visibility: visible; }
+.settings-checkbox { display: flex; align-items: center; gap: 0.35rem; }
+.settings-checkbox input { accent-color: var(--link); }
+.settings-fields :is(input:not([type="checkbox"]), select, textarea), .settings-actions button { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
+.settings-fields textarea { resize: vertical; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+#settings-form > .settings-actions { padding: 0 1.25rem 1rem; }
+.settings-actions button:enabled { cursor: pointer; }
+.settings-actions button:enabled:hover { background: var(--inset); }
+#settings-save, #settings-confirm button[value="save"] { color: var(--link); font-weight: 600; }
+#settings-confirm { max-inline-size: min(26rem, calc(100% - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.7rem; background: var(--surface); color: inherit; }
+#settings-confirm::backdrop { background: rgb(0 0 0 / 0.5); }
+#settings-confirm .settings-actions { justify-content: end; }
 .log-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0 1.25rem 1rem; }
 #log-file { max-inline-size: 100%; padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
 .log-refresh { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
@@ -108,4 +130,8 @@ th { text-align: start; }
   h2, .view-panel > .message:not(:empty), .run-progress, #game-search:not([hidden]), #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
   #games > thead .app-id { width: 7.5rem; }
   .game-panel { padding-inline: 0.75rem; }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+  .settings-tabs { grid-column: 1; display: flex; flex-wrap: wrap; padding: 0 0 0.45rem; border: 0; border-block-end: 1px solid var(--border); }
+  .settings-fields { grid-row: 2; }
+  .settings-layout, #settings-form > .settings-actions { padding-inline: 0.75rem; }
 }

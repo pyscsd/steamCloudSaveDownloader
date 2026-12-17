@@ -100,7 +100,14 @@ class config:
             elif (p_type == int):
                 return int(p_val)
             elif (p_type == bool):
-                return bool(p_val)
+                if isinstance(p_val, bool):
+                    return p_val
+                value = str(p_val).strip().lower()
+                if not value:
+                    return False
+                if value in configparser.ConfigParser.BOOLEAN_STATES:
+                    return configparser.ConfigParser.BOOLEAN_STATES[value]
+                raise ValueError
             elif (p_type == list):
                 return self.delimit_list(p_val)
             else:

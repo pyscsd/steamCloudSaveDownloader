@@ -6,10 +6,10 @@
   <title>Steam Cloud Save Downloader</title>
   <link rel="icon" type="image/jpeg" sizes="256x256" href="./assets/favicon.jpg">
   <script src="./assets/theme.js"></script>
-  <link rel="stylesheet" href="./assets/styles.css">
+  <link rel="stylesheet" href="./assets/styles.css?v=2">
   <link id="fuse-module" rel="modulepreload" href="https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs"
         integrity="sha384-JcbM+6Eb6qkuZjvSv/CH04r0B5nEEX6FdTPGIy/IxkZDKOhVTm1oXZF6B1NaQhMr" crossorigin="anonymous">
-  <script type="module" src="./assets/browser.js"></script>
+  <script type="module" src="./assets/browser.js?v=2"></script>
 </head>
 <body>
   <main>
@@ -110,7 +110,91 @@
         </section>
         <section id="settings-panel" class="view-panel" role="tabpanel" aria-labelledby="settings-tab" tabindex="0" hidden>
           <h2>Settings</h2>
-          <p class="message">Under construction.</p>
+          <form id="settings-form" novalidate hidden>
+            <div class="settings-layout">
+              <div class="settings-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+                <button id="general-tab" class="sidebar-tab" type="button" role="tab" aria-controls="general-settings" aria-selected="true">General</button>
+                <button id="target-tab" class="sidebar-tab" type="button" role="tab" aria-controls="target-settings" aria-selected="false" tabindex="-1">Download Target</button>
+                <button id="notification-tab" class="sidebar-tab" type="button" role="tab" aria-controls="notification-settings" aria-selected="false" tabindex="-1">Notification</button>
+                <button id="advanced-tab" class="sidebar-tab" type="button" role="tab" aria-controls="advanced-settings" aria-selected="false" tabindex="-1">Advanced</button>
+              </div>
+              <div id="general-settings" class="settings-fields" role="tabpanel" aria-labelledby="general-tab">
+                <label for="settings-save-dir">Save Directory</label>
+                <input id="settings-save-dir" name="save_dir" type="text" required>
+                <div class="settings-label">
+                  <label for="settings-rotation">Rotation</label>
+                  <span class="settings-help">
+                    <span class="settings-help-icon" aria-hidden="true">&#x2754;&#xFE0E;</span>
+                    <span id="settings-rotation-help" role="tooltip">Maximum versions to keep per save file, including the latest.</span>
+                  </span>
+                </div>
+                <input id="settings-rotation" name="rotation" type="number" min="1" step="1" aria-describedby="settings-rotation-help" required>
+                <label for="settings-log-level">Log Level</label>
+                <select id="settings-log-level" name="log_level">
+                  <option value="0">Error</option>
+                  <option value="1">Warning</option>
+                  <option value="2">Info</option>
+                  <option value="3">Debug</option>
+                </select>
+              </div>
+              <div id="target-settings" class="settings-fields" role="tabpanel" aria-labelledby="target-tab" hidden>
+                <label for="settings-mode">Mode</label>
+                <select id="settings-mode" name="mode">
+                  <option value="">All games</option>
+                  <option value="include">Include listed games</option>
+                  <option value="exclude">Exclude listed games</option>
+                </select>
+                <div class="settings-field" hidden>
+                  <label for="settings-app-ids">AppID List</label>
+                  <textarea id="settings-app-ids" name="app_ids" rows="3" aria-describedby="settings-app-ids-help" disabled></textarea>
+                  <p id="settings-app-ids-help" class="message">Separate AppIDs with commas or spaces.</p>
+                </div>
+              </div>
+              <div id="notification-settings" class="settings-fields" role="tabpanel" aria-labelledby="notification-tab" hidden>
+                <label class="settings-checkbox"><input name="notify_if_no_change" type="checkbox"> Notify if no change</label>
+                <label for="settings-notifier">Notifier</label>
+                <select id="settings-notifier" name="notifier">
+                  <option value="">None</option>
+                  <option value="discord">Discord</option>
+                  <option value="script">Shell Script</option>
+                </select>
+                <div id="settings-discord-field" class="settings-field" hidden>
+                  <label for="settings-webhook">Discord Webhook</label>
+                  <input id="settings-webhook" name="webhook" type="url" autocomplete="off" required disabled>
+                </div>
+                <div id="settings-script-field" class="settings-field" hidden>
+                  <label for="settings-script-path">Shell Script Path</label>
+                  <input id="settings-script-path" name="path" type="text" required disabled>
+                </div>
+                <div class="settings-field" hidden>
+                  <label for="settings-level">Notification Level</label>
+                  <select id="settings-level" name="level" disabled>
+                    <option value="0">None</option>
+                    <option value="1">Game</option>
+                    <option value="2">File</option>
+                    <option value="3">File with timestamps</option>
+                  </select>
+                </div>
+              </div>
+              <div id="advanced-settings" class="settings-fields" role="tabpanel" aria-labelledby="advanced-tab" tabindex="0" hidden>
+                <p class="message">Under construction.</p>
+              </div>
+            </div>
+            <div class="settings-actions">
+              <button id="settings-save" type="submit">Save</button>
+            </div>
+          </form>
+          <p id="settings-status" class="message" role="status"></p>
+          <dialog id="settings-confirm" aria-labelledby="settings-confirm-title" aria-describedby="settings-confirm-message">
+            <form method="dialog">
+              <h3 id="settings-confirm-title">Save settings?</h3>
+              <p id="settings-confirm-message">Changes will apply on the next downloader run.</p>
+              <div class="settings-actions">
+                <button value="cancel" autofocus>Cancel</button>
+                <button value="save">Save</button>
+              </div>
+            </form>
+          </dialog>
         </section>
         <section id="logs-panel" class="view-panel" role="tabpanel" aria-labelledby="logs-tab" tabindex="0" hidden>
           <h2>Logs</h2>

@@ -1,4 +1,5 @@
 import { setupLogViewer } from "./logs.js";
+import { setupSettings } from "./settings.js?v=2";
 
 const api = new URL("./api/v1/apps", location.href).href;
 const gamesTable = document.querySelector("#games");
@@ -20,6 +21,7 @@ function setupSidebar() {
   const tabHashes = tabs.map((tab) => `#${tab.id.replace(/-tab$/, "")}`);
   const watchStatus = setupStatusUpdates();
   const watchLogs = setupLogViewer(new URL("./logs", api), getJson);
+  const showSettings = setupSettings(new URL("./settings", api));
 
   function setExpanded(expanded) {
     if (!expanded && sidebar.contains(document.activeElement)) toggle.focus();
@@ -39,6 +41,7 @@ function setupSidebar() {
     });
     watchStatus(tabs[index].id === "status-tab");
     watchLogs(tabs[index].id === "logs-tab");
+    if (tabs[index].id === "settings-tab") showSettings();
   }
 
   function selectTabFromHash() {

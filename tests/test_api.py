@@ -7,6 +7,7 @@ import psutil
 import pytest
 
 from steamCloudSaveDownloader.db import DB_FILENAME, db
+from steamCloudSaveDownloader.config import config
 from steamCloudSaveDownloader.ipc import ENDPOINT_FILE
 from steamCloudSaveDownloader.storage import storage
 
@@ -21,10 +22,69 @@ def backup_client(monkeypatch):
 
     monkeypatch.delenv("CRON_VAR", raising=False)
 
-    def client_for(save_dir):
-        return TestClient(create_app(save_dir), base_url="http://scsd.test")
+    def client_for(save_dir, **options):
+        return TestClient(create_app(save_dir, **options), base_url="http://scsd.test")
 
     return client_for
+
+
+def test_settings_save_values_for_next_run(tmp_path, backup_client):
+    path = tmp_path / "scsd.conf"
+    path.write_text("[General]\n2fa = mail\n[Notifier]\nnotify_if_no_change = false\n"
+                    "[Danger Zone]\nwait_interval = 1, 2\n[Extra]\nkeep = 100%%\n")
+    with backup_client(tmp_path, config_path=path) as client:
+        response = client.get("/api/v1/settings")
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        values = response.json()
+        assert values["notify_if_no_change"] is False
+        assert values["rotation"] == 15
+        original_revision = response.headers["ETag"]
+        values.update(
+            save_dir="./new back%ups", rotation=5, log_level=3, mode="include",
+            app_ids=[7, 12], notifier="discord", webhook="https://discord.test/webhook?id=a%20b",
+            notify_if_no_change=True, level=3,
+        )
+        headers = {"Origin": "http://scsd.test", "If-Match": original_revision}
+        saved = client.put("/api/v1/settings", headers=headers, json=values)
+        assert saved.status_code == 200
+        assert saved.json() == values
+
+        headers["If-Match"] = saved.headers["ETag"]
+        values.update(notifier="script", path="./notify.sh", notify_if_no_change=False)
+        rejected = client.put("/api/v1/settings", headers=headers, json={**values, "path": ""})
+        assert rejected.status_code == 422
+        assert client.put("/api/v1/settings", headers=headers, json=values).status_code == 200
+        headers["If-Match"] = original_revision
+        assert client.put("/api/v1/settings", headers=headers, json=values).status_code == 412
+
+    loaded = config(path).get_conf()
+    assert loaded["General"] == {"2fa": "mail", "save_dir": "./new back%ups"}
+    assert loaded["Rotation"]["rotation"] == 5
+    assert loaded["Log"]["log_level"] == 3
+    assert loaded["Target"] == {"mode": "include", "list": [7, 12]}
+    assert loaded["Notifier"] == {
+        "notifier": "script", "path": "./notify.sh", "webhook": "https://discord.test/webhook?id=a%20b",
+        "notify_if_no_change": False, "level": 3,
+    }
+    assert loaded["Danger Zone"]["wait_interval"] == [1, 2]
+    assert "keep = 100%%" in path.read_text()
+
+
+def test_settings_requires_a_config_and_rejects_cross_origin_requests(tmp_path, backup_client):
+    path = tmp_path / "scsd.conf"
+    original = "[Notifier]\nwebhook = https://discord.test/secret\n"
+    path.write_text(original)
+    with backup_client(tmp_path) as client:
+        assert client.get("/api/v1/settings").status_code == 403
+    with backup_client(tmp_path, config_path=path) as client:
+        response = client.get("/api/v1/settings")
+        assert response.status_code == 200
+        cross_site = {"Origin": "http://other.test", "If-Match": response.headers["ETag"]}
+        assert client.get("/api/v1/settings", headers=cross_site).status_code == 403
+        assert client.put("/api/v1/settings", headers=cross_site, json={**response.json(), "rotation": 7}).status_code == 403
+        assert client.get("/api/v1/apps").status_code == 200
+    assert path.read_text() == original
 
 
 def test_empty_backup_directory_is_not_created(tmp_path, backup_client):

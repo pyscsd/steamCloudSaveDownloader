@@ -32,7 +32,7 @@ def main() -> None:
             raise
         parser.exit(1, 'Install web support with pip install "scsd[web]".\n')
 
-    uvicorn.run(create_app(save_dir), host="0.0.0.0", port=args.port)
+    uvicorn.run(create_app(save_dir, config_path=args.config), host="0.0.0.0", port=args.port)
 
 
 if __name__ == "__main__":
