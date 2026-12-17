@@ -64,21 +64,27 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .settings-help:hover [role="tooltip"] { visibility: visible; }
 .settings-checkbox { display: flex; align-items: center; gap: 0.35rem; }
 .settings-checkbox input { accent-color: var(--link); }
-.settings-fields :is(input:not([type="checkbox"]), select, textarea), .settings-actions button { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
+.settings-fields :is(input:not([type="checkbox"]), select, textarea), :is(.settings-actions, .dialog-actions) button, #steam-relogin { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
 .settings-fields textarea { resize: vertical; }
-.settings-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.settings-actions, .dialog-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 #settings-form > .settings-actions { padding: 0 1.25rem 1rem; }
-.settings-actions button:enabled { cursor: pointer; }
-.settings-actions button:enabled:hover { background: var(--inset); }
+:is(.settings-actions, .dialog-actions) button:enabled, #steam-relogin { cursor: pointer; }
+:is(.settings-actions, .dialog-actions) button:enabled:hover, #steam-relogin:hover { background: var(--inset); }
 #settings-save, #settings-confirm button[value="save"] { color: var(--link); font-weight: 600; }
-#settings-confirm { max-inline-size: min(26rem, calc(100% - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.7rem; background: var(--surface); color: inherit; }
-#settings-confirm::backdrop { background: rgb(0 0 0 / 0.5); }
-#settings-confirm .settings-actions { justify-content: end; }
+.confirmation-dialog { max-inline-size: min(26rem, calc(100% - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.7rem; background: var(--surface); color: inherit; }
+.confirmation-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+.dialog-actions { justify-content: end; }
+#relogin-dialog pre { padding: 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#relogin-dialog button[value="cancel"] { background: #fff; color: #18272e; }
+#relogin-dialog button[value="cancel"]:hover { background: #f3f6f6; }
+#relogin-dialog button[value="proceed"] { border-color: #b4232c; background: #b4232c; color: #fff; font-weight: 600; }
+#relogin-dialog button[value="proceed"]:hover { background: #8f1d24; }
 .log-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0 1.25rem 1rem; }
 #log-file { max-inline-size: 100%; padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
 .log-refresh { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
 #log-auto-refresh { accent-color: var(--link); }
 #log-contents { max-block-size: 65vh; margin: 0 1.25rem 1.25rem; padding: 0.85rem; overflow: auto; border: 1px solid var(--border); border-radius: 0.4rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.steam-session-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0 1.25rem 1rem; }
 .status-indicator { display: flex; align-items: center; gap: 0.5rem; --status-led: var(--muted); }
 .status-indicator:is([data-state="running"], [data-state="refreshed"]) { --status-led: light-dark(#15803d, #4ade80); }
 .status-indicator[data-state="idle"] { --status-led: light-dark(#ae7a00, #facc15); }
@@ -150,7 +156,7 @@ th { text-align: start; }
 @media (max-width: 38rem) {
   .app-layout { flex-direction: column; align-items: stretch; gap: 0.75rem; }
   #sidebar { flex: none; }
-  h2, .view-panel > .message:not(:empty), .run-progress, #game-search:not([hidden]), #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
+  h2, .view-panel > .message:not(:empty), .steam-session-row, .run-progress, #game-search:not([hidden]), #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
   #last-error { margin-inline: 0.75rem; }
   #games > thead .app-id { width: 7.5rem; }
   .game-panel { padding-inline: 0.75rem; }

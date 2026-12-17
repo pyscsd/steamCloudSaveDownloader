@@ -6,7 +6,7 @@
   <title>Steam Cloud Save Downloader</title>
   <link rel="icon" type="image/jpeg" sizes="256x256" href="./assets/favicon.jpg">
   <script src="./assets/js/theme.js"></script>
-  <link rel="stylesheet" href="./assets/styles.css?v=6">
+  <link rel="stylesheet" href="./assets/styles.css?v=8">
   <link id="fuse-module" rel="modulepreload" href="https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs"
         integrity="sha384-JcbM+6Eb6qkuZjvSv/CH04r0B5nEEX6FdTPGIy/IxkZDKOhVTm1oXZF6B1NaQhMr" crossorigin="anonymous">
   <script type="module" src="./assets/js/browser.js"></script>
@@ -82,10 +82,13 @@
               <span id="next-run" hidden>Next scheduled run is <time id="next-run-time"></time>.</span>
             </span>
           </p>
-          <p id="steam-session-status" class="message status-indicator" role="status">
-            <span class="status-led" aria-hidden="true"></span>
-            <span id="steam-session-status-text">Checking Steam session…</span>
-          </p>
+          <div class="steam-session-row">
+            <p id="steam-session-status" class="message status-indicator" role="status">
+              <span class="status-led" aria-hidden="true"></span>
+              <span id="steam-session-status-text">Checking Steam session…</span>
+            </p>
+            <button id="steam-relogin" type="button">Re-login</button>
+          </div>
           <p id="last-error" role="alert" hidden>
             <strong>Last Error</strong>
             <span id="last-error-message"></span>
@@ -108,6 +111,18 @@
               </div>
             </dl>
           </div>
+          <dialog id="relogin-dialog" class="confirmation-dialog" aria-labelledby="relogin-title" aria-describedby="relogin-warning-message relogin-instructions">
+            <form method="dialog">
+              <h3 id="relogin-title">Unencrypted connection</h3>
+              <p id="relogin-warning-message">This page uses unencrypted HTTP. Someone on the network could intercept your Steam username, password, and 2FA code. Proceed only if you understand the risk.</p>
+              <p id="relogin-instructions">A workaround is to re-login locally. Replace <code>&lt;username&gt;</code> with your Steam username and run this command on the Docker host.</p>
+              <pre><code>docker exec -it scsd scsd_auth &lt;username&gt;</code></pre>
+              <div class="dialog-actions">
+                <button value="cancel" autofocus>Cancel</button>
+                <button value="proceed">Proceed anyway</button>
+              </div>
+            </form>
+          </dialog>
         </section>
         <section id="files-panel" class="view-panel" role="tabpanel" aria-labelledby="files-tab" tabindex="0" hidden>
           <h2 id="games-title">Games</h2>
@@ -200,11 +215,11 @@
             </div>
           </form>
           <p id="settings-status" class="message" role="status"></p>
-          <dialog id="settings-confirm" aria-labelledby="settings-confirm-title" aria-describedby="settings-confirm-message">
+          <dialog id="settings-confirm" class="confirmation-dialog" aria-labelledby="settings-confirm-title" aria-describedby="settings-confirm-message">
             <form method="dialog">
               <h3 id="settings-confirm-title">Save settings?</h3>
               <p id="settings-confirm-message">Changes will apply on the next downloader run.</p>
-              <div class="settings-actions">
+              <div class="dialog-actions">
                 <button value="cancel" autofocus>Cancel</button>
                 <button value="save">Save</button>
               </div>

@@ -198,6 +198,19 @@ function setupStatusUpdates() {
   };
 }
 
+function setupSteamRelogin() {
+  const button = element<HTMLButtonElement>("#steam-relogin");
+  const dialog = element<HTMLDialogElement>("#relogin-dialog");
+  if (location.protocol === "https:") {
+    element("#relogin-title", dialog).textContent = "Re-login to Steam";
+    element("#relogin-warning-message", dialog).hidden = true;
+    element('button[value="proceed"]', dialog).hidden = true;
+    element('button[value="cancel"]', dialog).textContent = "Close";
+    dialog.setAttribute("aria-describedby", "relogin-instructions");
+  }
+  button.addEventListener("click", () => dialog.showModal());
+}
+
 async function checkSteamSession() {
   const indicator = element("#steam-session-status");
   const indicatorText = element("#steam-session-status-text", indicator);
@@ -424,5 +437,6 @@ async function loadGames() {
 }
 
 setupSidebar();
+setupSteamRelogin();
 checkSteamSession();
 loadGames();
