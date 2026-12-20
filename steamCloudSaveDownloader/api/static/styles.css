@@ -130,7 +130,10 @@ th { text-align: start; }
 .game-row td { padding: 0.65rem 1.25rem; font-size: 0.9rem; color: var(--muted); }
 .game-row th { padding: 0; }
 .game-row:not(:first-child) { border-top: 1px solid var(--border); }
-.game-row:hover, .game-row:focus-within { background: var(--inset); }
+.game-row[data-target-mode="include"] { --game-row-background: light-dark(#dff3e4, #183b2c); --game-row-hover: light-dark(#ccebd5, #214a36); }
+.game-row[data-target-mode="exclude"] { --game-row-background: light-dark(#fbe3e4, #42272c); --game-row-hover: light-dark(#f6d2d5, #522f35); }
+.game-row { background-color: var(--game-row-background, transparent); }
+.game-row:hover, .game-row:focus-within { background-color: var(--game-row-hover, var(--inset)); }
 .game-row[hidden] + .game-details { display: none; }
 
 .game-toggle { width: 100%; display: flex; align-items: center; gap: 0.8rem; min-height: 3.25rem; padding: 0.65rem 1.25rem; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }

@@ -1,7 +1,7 @@
 import { setupLogViewer } from "./logs.js";
 import { setupSettings } from "./settings.js";
 import { errorMessage, getJson } from "./api.js";
-import type { DownloaderStatus, DownloadProgress, SaveFile, SaveFileInfo, SteamApp, SteamSessionStatus } from "./api.js";
+import type { DownloaderStatus, DownloadProgress, SaveFile, SaveFileInfo, Settings, SteamApp, SteamSessionStatus } from "./api.js";
 import { element } from "./dom.js";
 
 interface SaveFolder {
@@ -14,6 +14,7 @@ interface GameSearchIndex {
 }
 
 const api = new URL("./api/v1/apps", location.href).href;
+const settingsUrl = new URL("./settings", api);
 const gamesTable = element<HTMLTableElement>("#games");
 const gameEntry = element<HTMLTemplateElement>("#game-entry");
 const folderEntry = element<HTMLTemplateElement>("#folder-entry");
@@ -33,7 +34,7 @@ function setupSidebar() {
   const tabHashes = tabs.map((tab) => `#${tab.id.replace(/-tab$/, "")}`);
   const watchStatus = setupStatusUpdates();
   const watchLogs = setupLogViewer(new URL("./logs", api));
-  const showSettings = setupSettings(new URL("./settings", api));
+  const showSettings = setupSettings(settingsUrl);
 
   function setExpanded(expanded: boolean) {
     if (!expanded && sidebar.contains(document.activeElement)) toggle.focus();
@@ -438,6 +439,37 @@ function renderGame(game: SteamApp) {
   return entry;
 }
 
+function setupGameTargetHighlights(games: SteamApp[], rows: HTMLTableRowElement[]) {
+  let pending: AbortController | undefined;
+
+  async function refresh() {
+    pending?.abort();
+    if (location.hash !== "#files") return;
+
+    const request = new AbortController();
+    pending = request;
+    const target = await getJson<Pick<Settings, "mode" | "app_ids">>(settingsUrl, request.signal).catch(() => null);
+    if (request.signal.aborted) return;
+
+    const mode = target?.mode ?? "";
+    const listed = new Set(target?.app_ids);
+    const hasUnlistedGames = games.some(({ app_id }) => !listed.has(app_id));
+    const description = mode === "include" ? "Included in downloads" : "Excluded from downloads";
+    rows.forEach((row, index) => {
+      const targetMode = listed.has(games[index].app_id) ? mode : "";
+      row.dataset.targetMode = hasUnlistedGames ? targetMode : "";
+      row.title = targetMode ? description : "";
+      const toggle = element(".game-toggle", row);
+      if (targetMode) toggle.setAttribute("aria-description", description);
+      else toggle.removeAttribute("aria-description");
+    });
+  }
+
+  window.addEventListener("hashchange", refresh);
+  element("#settings-form").addEventListener("settings-saved", refresh);
+  void refresh();
+}
+
 function setupGameSearch(games: SteamApp[], rows: HTMLTableRowElement[]) {
   const search = element("#game-search");
   const input = element<HTMLInputElement>("#game-query");
@@ -502,6 +534,7 @@ async function loadGames() {
       return row;
     });
     setupGameSearch(games, rows);
+    setupGameTargetHighlights(games, rows);
   } catch (error) {
     status.textContent = `Could not load games. ${errorMessage(error)}`;
   }

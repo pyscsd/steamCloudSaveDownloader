@@ -159,6 +159,7 @@ export function setupSettings(url: URL) {
         body: JSON.stringify(values),
       });
       status.textContent = "Settings saved. Changes will apply on the next downloader run.";
+      form.dispatchEvent(new Event("settings-saved"));
     } catch (error) {
       status.textContent = errorMessage(error);
     } finally {
