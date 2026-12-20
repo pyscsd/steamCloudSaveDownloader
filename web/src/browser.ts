@@ -10,8 +10,10 @@ interface SaveFolder {
 }
 
 interface GameSearchIndex {
-  search(query: string): { refIndex: number }[];
+  search(query: string): { item: SteamApp }[];
 }
+
+type GameEntry = ReturnType<typeof renderGame>;
 
 const api = new URL("./api/v1/apps", location.href).href;
 const settingsUrl = new URL("./settings", api);
@@ -32,7 +34,6 @@ function setupSidebar() {
   const tabs = Array.from(sidebar.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   const panels = tabs.map((tab) => element(`#${tab.getAttribute("aria-controls")}`));
   const tabHashes = tabs.map((tab) => `#${tab.id.replace(/-tab$/, "")}`);
-  const watchStatus = setupStatusUpdates();
   const watchLogs = setupLogViewer(new URL("./logs", api));
   const showSettings = setupSettings(settingsUrl);
 
@@ -52,7 +53,6 @@ function setupSidebar() {
       tab.tabIndex = selected ? 0 : -1;
       panels[tabIndex].hidden = !selected;
     });
-    watchStatus(tabs[index].id === "status-tab");
     watchLogs(tabs[index].id === "logs-tab");
     if (tabs[index].id === "settings-tab") showSettings();
   }
@@ -90,7 +90,7 @@ function setupSidebar() {
   selectTabFromHash();
 }
 
-function setupStatusUpdates() {
+function setupStatusUpdates(onRunFinished: () => void) {
   const output = element("#downloader-status");
   const outputText = element("#downloader-status-text", output);
   const nextRun = element("#next-run");
@@ -105,9 +105,8 @@ function setupStatusUpdates() {
   const file = element("#current-file").appendChild(document.createTextNode(""));
   const url = new URL("./status", api);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  let active = false;
   let socket: WebSocket | null = null;
-  let retry: number | undefined;
+  let wasRunning = false;
 
   function updateText(node: Node, text: string) {
     if (node.textContent !== text) node.textContent = text;
@@ -147,6 +146,10 @@ function setupStatusUpdates() {
     connection.addEventListener("message", (event) => {
       if (socket !== connection) return;
       const update: DownloaderStatus = JSON.parse(event.data);
+      const runFinished = wasRunning && !update.running;
+      wasRunning = update.running;
+      if (runFinished) onRunFinished();
+
       const lastError = update.running ? undefined : update.last_error;
       if (lastError) {
         updateText(lastErrorMessage, lastError.message);
@@ -178,25 +181,14 @@ function setupStatusUpdates() {
       showStatus("disconnected", "Status connection lost. Reconnecting…");
       nextRun.hidden = true;
       showProgress();
-      retry = setTimeout(connect, 2000);
+      setTimeout(connect, 2000);
     });
   }
 
-  return (visible: boolean) => {
-    if (active === visible) return;
-    active = visible;
-    if (active) {
-      showStatus("checking", "Checking scsd status…");
-      nextRun.hidden = true;
-      showProgress();
-      connect();
-    } else {
-      clearTimeout(retry);
-      const connection = socket;
-      socket = null;
-      connection?.close();
-    }
-  };
+  showStatus("checking", "Checking scsd status…");
+  nextRun.hidden = true;
+  showProgress();
+  connect();
 }
 
 function setupSteamRelogin() {
@@ -410,6 +402,7 @@ function renderSaveTree(saves: SaveFile[], filesUrl: string) {
 
 function renderGame(game: SteamApp) {
   const entry = gameEntry.content.cloneNode(true) as DocumentFragment;
+  const row = element<HTMLTableRowElement>(".game-row", entry);
   const toggle = element<HTMLButtonElement>(".game-toggle", entry);
   const detailRow = element<HTMLTableRowElement>(".game-details", entry);
   const panel = element(".game-panel", entry);
@@ -436,15 +429,15 @@ function renderGame(game: SteamApp) {
     detailRow.hidden = !expanded;
     loadFiles(expanded);
   });
-  return entry;
+  return { game, row, detailRow };
 }
 
-function setupGameTargetHighlights(games: SteamApp[], rows: HTMLTableRowElement[]) {
+function setupGameTargetHighlights(entries: ReadonlyMap<number, GameEntry>) {
   let pending: AbortController | undefined;
 
   async function refresh() {
     pending?.abort();
-    if (location.hash !== "#files") return;
+    if (location.hash !== "#files" || !entries.size) return;
 
     const request = new AbortController();
     pending = request;
@@ -453,44 +446,62 @@ function setupGameTargetHighlights(games: SteamApp[], rows: HTMLTableRowElement[
 
     const mode = target?.mode ?? "";
     const listed = new Set(target?.app_ids);
-    const hasUnlistedGames = games.some(({ app_id }) => !listed.has(app_id));
+    const hasUnlistedGames = Array.from(entries.keys()).some((appId) => !listed.has(appId));
     const description = mode === "include" ? "Included in downloads" : "Excluded from downloads";
-    rows.forEach((row, index) => {
-      const targetMode = listed.has(games[index].app_id) ? mode : "";
+    for (const [appId, { row }] of entries) {
+      const targetMode = listed.has(appId) ? mode : "";
       row.dataset.targetMode = hasUnlistedGames ? targetMode : "";
       row.title = targetMode ? description : "";
       const toggle = element(".game-toggle", row);
       if (targetMode) toggle.setAttribute("aria-description", description);
       else toggle.removeAttribute("aria-description");
-    });
+    }
   }
 
   window.addEventListener("hashchange", refresh);
   element("#settings-form").addEventListener("settings-saved", refresh);
-  void refresh();
+  return refresh;
 }
 
-function setupGameSearch(games: SteamApp[], rows: HTMLTableRowElement[]) {
+function setupGameSearch(entries: ReadonlyMap<number, GameEntry>) {
   const search = element("#game-search");
   const input = element<HTMLInputElement>("#game-query");
   const clear = element<HTMLButtonElement>("#clear-game-search");
+  const options = {
+    keys: ["name"],
+    threshold: 0.4,
+    ignoreLocation: true,
+    ignoreDiacritics: true,
+    shouldSort: false,
+  };
+  type SearchIndex = new (games: SteamApp[], config: typeof options) => GameSearchIndex;
+  let Fuse: SearchIndex | undefined;
   let fuse: GameSearchIndex | undefined;
 
   function filterGames() {
     const query = input.value.trim().toLowerCase();
-    const matches = query && fuse ? new Set(fuse.search(query).map(({ refIndex }) => refIndex)) : null;
+    const matches = query && fuse ? new Set(fuse.search(query).map(({ item }) => item.app_id)) : null;
     let hasMatches = false;
-    rows.forEach((row, index) => {
-      const { name, app_id } = games[index];
-      const matchesTitle = matches ? matches.has(index) : name.toLowerCase().includes(query);
+    for (const { game: { name, app_id }, row } of entries.values()) {
+      const matchesTitle = matches ? matches.has(app_id) : name.toLowerCase().includes(query);
       const matchesGame = matchesTitle || String(app_id).includes(query);
       row.hidden = !matchesGame;
       hasMatches ||= matchesGame;
-    });
+    }
 
     gamesTable.hidden = !hasMatches;
-    status.textContent = hasMatches ? "" : "No games match your search.";
+    if (!entries.size) {
+      status.textContent = "No backups found. Run scsd with this save directory to create backups.";
+    } else {
+      status.textContent = hasMatches ? "" : "No games match your search.";
+    }
     clear.disabled = input.value === "";
+  }
+
+  function updateSearch() {
+    fuse = Fuse && new Fuse(Array.from(entries.values(), ({ game }) => game), options);
+    search.hidden = !entries.size;
+    filterGames();
   }
 
   input.addEventListener("input", filterGames);
@@ -499,47 +510,69 @@ function setupGameSearch(games: SteamApp[], rows: HTMLTableRowElement[]) {
     input.focus();
     filterGames();
   });
-  search.hidden = false;
-  filterGames();
-
   const fuseModule = element<HTMLLinkElement>("#fuse-module");
-  const options = {
-    keys: ["name"],
-    threshold: 0.4,
-    ignoreLocation: true,
-    ignoreDiacritics: true,
-    shouldSort: false,
-  };
-  const library: Promise<{ default: new (games: SteamApp[], config: typeof options) => GameSearchIndex }> = import(fuseModule.href);
-  library.then(({ default: Fuse }) => {
-    fuse = new Fuse(games, options);
-    filterGames();
+  const library: Promise<{ default: SearchIndex }> = import(fuseModule.href);
+  library.then(({ default: FuseSearch }) => {
+    Fuse = FuseSearch;
+    if (entries.size) updateSearch();
   }).catch(() => {
     // Keep using substring matching if the CDN is unavailable.
   });
+  return updateSearch;
 }
 
-async function loadGames() {
-  try {
-    const games = await getJson<SteamApp[]>(api);
-    if (!games.length) {
-      status.textContent = "No backups found. Run scsd with this save directory to create backups.";
-      return;
+function setupGames() {
+  const entries = new Map<number, GameEntry>();
+  const body = gamesTable.tBodies[0];
+  const updateSearch = setupGameSearch(entries);
+  const updateHighlights = setupGameTargetHighlights(entries);
+  let pending: AbortController | undefined;
+
+  return async () => {
+    pending?.abort();
+    const request = new AbortController();
+    pending = request;
+    try {
+      const games = await getJson<SteamApp[]>(api, request.signal);
+      if (request.signal.aborted) return;
+
+      const appIds = new Set(games.map(({ app_id }) => app_id));
+      for (const [appId, { row, detailRow }] of entries) {
+        if (!appIds.has(appId)) {
+          row.remove();
+          detailRow.remove();
+          entries.delete(appId);
+        }
+      }
+
+      let next = body.firstElementChild;
+      for (const game of games) {
+        let entry = entries.get(game.app_id);
+        if (!entry) {
+          entry = renderGame(game);
+          entries.set(game.app_id, entry);
+        } else if (entry.game.name !== game.name) {
+          element(".game-name", entry.row).textContent = game.name;
+          entry.game = game;
+        }
+        const { row, detailRow } = entry;
+        if (row !== next) {
+          body.insertBefore(row, next);
+          body.insertBefore(detailRow, next);
+        }
+        next = detailRow.nextElementSibling;
+      }
+
+      updateSearch();
+      void updateHighlights();
+    } catch (error) {
+      if (!request.signal.aborted) status.textContent = `Could not load games. ${errorMessage(error)}`;
     }
-
-    const rows = games.map((game) => {
-      const entry = renderGame(game);
-      const row = element<HTMLTableRowElement>(".game-row", entry);
-      gamesTable.tBodies[0].append(entry);
-      return row;
-    });
-    setupGameSearch(games, rows);
-    setupGameTargetHighlights(games, rows);
-  } catch (error) {
-    status.textContent = `Could not load games. ${errorMessage(error)}`;
-  }
+  };
 }
 
+const loadGames = setupGames();
 setupSidebar();
+setupStatusUpdates(loadGames);
 setupSteamRelogin();
-loadGames();
+void loadGames();
