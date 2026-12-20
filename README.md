@@ -16,6 +16,11 @@ For supported games, Steam automatically uploads saves to the cloud so you can c
 
 You can view and download your saves from the [Steam Cloud storage page](https://store.steampowered.com/account/remotestorage). steamCloudSaveDownloader (`scsd`) checks those pages automatically and downloads saves when your local copies are out of date. It keeps backup copies locally so you can restore an earlier save if needed.
 
+## Screenshots
+<p float="left">
+    <img src="./docs/images/scsd-web.png"/>
+</p>
+
 ## :warning: Limitations
 - `scsd` can only back up saves for games that support Steam Cloud. For other games, consider a local backup tool such as [GameSave Manager](https://www.gamesave-manager.com/).
 - Steam uploads saves **after** you close the game. During a long gaming session, the latest backup available locally is the last save that Steam uploaded and `scsd` downloaded.
