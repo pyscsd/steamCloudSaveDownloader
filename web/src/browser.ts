@@ -93,6 +93,8 @@ function setupSidebar() {
 function setupStatusUpdates(onRunFinished: () => void) {
   const output = element("#downloader-status");
   const outputText = element("#downloader-status-text", output);
+  const enabledToggle = element<HTMLButtonElement>("#downloader-toggle");
+  const toggleError = element("#downloader-toggle-error");
   const nextRun = element("#next-run");
   const nextRunTime = element<HTMLTimeElement>("#next-run-time");
   const lastErrorAlert = element("#last-error");
@@ -104,9 +106,12 @@ function setupStatusUpdates(onRunFinished: () => void) {
   const game = element("#current-game").appendChild(document.createTextNode(""));
   const file = element("#current-file").appendChild(document.createTextNode(""));
   const url = new URL("./status", api);
+  const enabledUrl = new URL("./status/enabled", api);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   let socket: WebSocket | null = null;
   let wasRunning = false;
+  let enabled: boolean | undefined;
+  let changingEnabled = false;
 
   function updateText(node: Node, text: string) {
     if (node.textContent !== text) node.textContent = text;
@@ -116,6 +121,32 @@ function setupStatusUpdates(onRunFinished: () => void) {
     if (output.dataset.state !== state) output.dataset.state = state;
     updateText(outputText, text);
   }
+
+  function updateEnabledToggle(value: boolean) {
+    enabled = value;
+    updateText(enabledToggle, value ? "Disable" : "Enable");
+    enabledToggle.disabled = changingEnabled || socket?.readyState !== WebSocket.OPEN;
+  }
+
+  enabledToggle.addEventListener("click", async () => {
+    if (enabled === undefined || enabledToggle.disabled) return;
+    changingEnabled = enabledToggle.disabled = true;
+    updateText(toggleError, "");
+    try {
+      const response = await fetch(enabledUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !enabled }),
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+    } catch {
+      updateText(toggleError, "Could not update whether scsd is enabled. Try again.");
+    } finally {
+      changingEnabled = false;
+      enabledToggle.disabled = enabled === undefined || socket?.readyState !== WebSocket.OPEN;
+    }
+  });
 
   function showProgress(progress?: DownloadProgress) {
     runProgress.hidden = !progress;
@@ -149,6 +180,8 @@ function setupStatusUpdates(onRunFinished: () => void) {
       const runFinished = wasRunning && !update.running;
       wasRunning = update.running;
       if (runFinished) onRunFinished();
+      updateEnabledToggle(!update.disabled);
+      const enabledLabel = update.disabled ? "scsd is disabled" : "scsd is enabled";
 
       const lastError = update.running ? undefined : update.last_error;
       if (lastError) {
@@ -161,13 +194,13 @@ function setupStatusUpdates(onRunFinished: () => void) {
       lastErrorAlert.hidden = !lastError;
 
       if (update.running) {
-        const processLabel = update.pid == null ? "scsd" : `scsd (PID ${update.pid})`;
-        showStatus("running", `${processLabel} is running.`);
+        const pidLabel = update.pid == null ? "" : ` (PID ${update.pid})`;
+        showStatus("running", `${enabledLabel} and is running${pidLabel}.`);
         nextRun.hidden = true;
         showProgress(update.progress);
       } else {
-        showStatus("idle", "scsd is not running.");
-        nextRun.hidden = !update.next_run_at;
+        showStatus("idle", `${enabledLabel} and is not running.`);
+        nextRun.hidden = Boolean(update.disabled) || !update.next_run_at;
         if (update.next_run_at) {
           nextRunTime.dateTime = update.next_run_at;
           nextRunTime.textContent = dateFormat.format(new Date(update.next_run_at));
@@ -179,6 +212,8 @@ function setupStatusUpdates(onRunFinished: () => void) {
       if (socket !== connection) return;
       socket = null;
       showStatus("disconnected", "Status connection lost. Reconnecting…");
+      enabled = undefined;
+      enabledToggle.disabled = true;
       nextRun.hidden = true;
       showProgress();
       setTimeout(connect, 2000);

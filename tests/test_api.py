@@ -11,7 +11,7 @@ import pytest
 from steamCloudSaveDownloader.db import DB_FILENAME, db
 from steamCloudSaveDownloader.config import config
 from steamCloudSaveDownloader.err import ERR_INFO, err_enum
-from steamCloudSaveDownloader.ipc import ENDPOINT_FILE, read_last_error, save_last_error
+from steamCloudSaveDownloader.ipc import DISABLED_FILE, ENDPOINT_FILE, read_last_error, save_last_error
 from steamCloudSaveDownloader.storage import storage
 
 
@@ -365,6 +365,64 @@ def test_next_run_updates_while_idle(tmp_path, backup_client, monkeypatch):
             assert reader.submit(status.receive_json).result(timeout=10) == {
                 "running": False, "next_run_at": next_run.isoformat(),
             }
+
+
+def test_disabling_downloader_updates_status_and_skips_download_runs(tmp_path, backup_client, monkeypatch):
+    save_dir = tmp_path / "backups"
+    config_path = tmp_path / "scsd.conf"
+    config_path.write_text(f"[General]\nsave_dir = {save_dir}\n", encoding="utf-8")
+    marker = save_dir / DISABLED_FILE
+    lock = save_dir / ".scsd.lock"
+    next_run = datetime(2026, 12, 16, 12, 39, tzinfo=UTC)
+    monkeypatch.setattr("steamCloudSaveDownloader.api.router.next_scheduled_run", lambda: next_run)
+    command = [
+        sys.executable, "-c",
+        "from steamCloudSaveDownloader import __main__ as cli\n"
+        "cli.main = lambda *_: print('Reached main')\n"
+        "cli.__main__()\n",
+        "-f", str(config_path),
+    ]
+    enabled_status = {"running": False, "next_run_at": next_run.isoformat()}
+    disabled_status = {"running": False, "disabled": True}
+    toggle_url = "/api/v1/status/enabled"
+
+    with ThreadPoolExecutor(max_workers=1) as reader, backup_client(save_dir) as client:
+        with client.websocket_connect("/api/v1/status") as updates:
+            assert reader.submit(updates.receive_json).result(timeout=10) == enabled_status
+            rejected = client.put(toggle_url, json={"enabled": False}, headers={"Origin": "https://other.test"})
+            assert rejected.status_code == 403
+            assert not marker.exists()
+
+            for _ in range(2):
+                response = client.put(toggle_url, json={"enabled": False})
+                assert response.status_code == 200
+                assert response.json() == {"enabled": False}
+            assert marker.is_file()
+            assert client.get("/api/v1/status").json() == disabled_status
+            assert reader.submit(updates.receive_json).result(timeout=10) == disabled_status
+
+            lock.write_text(str(psutil.Process().pid))
+            skipped = subprocess.run([*command, "--ipc"], capture_output=True, text=True, timeout=10)
+            assert skipped.returncode == 0, skipped.stderr
+            assert "Skipping download run." in skipped.stderr
+            assert "Reached main" not in skipped.stdout
+            assert lock.read_text() == str(psutil.Process().pid)
+            assert not (save_dir / ENDPOINT_FILE).exists()
+            lock.unlink()
+
+            local = subprocess.run([*command, "-s"], capture_output=True, text=True, timeout=10)
+            assert local.returncode == 0, local.stderr
+            assert "Reached main" in local.stdout
+            assert marker.is_file()
+
+            response = client.put(toggle_url, json={"enabled": True})
+            assert response.status_code == 200
+            assert response.json() == {"enabled": True}
+            assert not marker.exists()
+            assert reader.submit(updates.receive_json).result(timeout=10) == enabled_status
+            resumed = subprocess.run(command, capture_output=True, text=True, timeout=10)
+            assert resumed.returncode == 0, resumed.stderr
+            assert "Reached main" in resumed.stdout
 
 
 @pytest.mark.parametrize("error", [err_enum.NO_SESSION, err_enum.UNKNOWN_EXCEPTION])

@@ -127,6 +127,15 @@ def __main__():
         logger.info(f"CWD: {os.getcwd()}")
         logger.info(f"Files will be saved to '{parsed_args['General']['save_dir']}'")
 
+        if (
+            not parsed_args.get('auth')
+            and parsed_args.get('stored') is None
+            and parsed_args.get('compact') is None
+            and ipc.is_disabled(save_dir)
+        ):
+            logger.info("scsd is disabled. Skipping download run.")
+            sys.exit(0)
+
         create_lock_file(save_dir)
         locked_save_dir = save_dir
         ipc.save_last_error(save_dir, None)

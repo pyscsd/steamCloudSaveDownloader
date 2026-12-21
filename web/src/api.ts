@@ -21,9 +21,10 @@ export interface DownloadProgress {
   current_file: string | null;
 }
 
-export type DownloaderStatus =
+export type DownloaderStatus = { disabled?: true } & (
   | { running: true; pid?: number; progress?: DownloadProgress }
-  | { running: false; next_run_at?: string; last_error?: { code: number; message: string; occurred_at: string } };
+  | { running: false; next_run_at?: string; last_error?: { code: number; message: string; occurred_at: string } }
+);
 
 export interface SteamSessionStatus {
   status: "not_logged_in" | "expired" | "refreshed" | "signed_in" | "unavailable" | "skipped";

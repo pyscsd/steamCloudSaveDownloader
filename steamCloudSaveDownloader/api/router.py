@@ -4,7 +4,7 @@ from contextlib import aclosing, closing, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from anyio import create_task_group, to_thread
@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..db import DB_FILENAME, has_table
-from ..ipc import LastError, is_running, read_last_error, watch_status
+from ..ipc import LastError, is_disabled, is_running, read_last_error, set_enabled, watch_status
 from ..storage import storage
 from .schedule import next_scheduled_run
 
@@ -33,8 +33,13 @@ class SteamApp(BaseModel):
 
 class DownloaderStatus(BaseModel):
     running: bool
+    disabled: Literal[True] | None = None
     next_run_at: datetime | None = None
     last_error: LastError | None = None
+
+
+class DownloaderEnabled(BaseModel, strict=True, extra="forbid"):
+    enabled: bool
 
 
 class SaveFile(BaseModel):
@@ -115,9 +120,27 @@ def _get_download(save_dir: Path, file: sqlite3.Row, version: int) -> FileRespon
 def downloader_status(request: Request, response: Response) -> DownloaderStatus:
     response.headers["Cache-Control"] = "no-store"
     save_dir = request.app.state.save_dir
+    disabled = True if is_disabled(save_dir) else None
     if is_running(save_dir):
-        return DownloaderStatus(running=True)
-    return DownloaderStatus(running=False, next_run_at=next_scheduled_run(), last_error=read_last_error(save_dir))
+        return DownloaderStatus(running=True, disabled=disabled)
+    return DownloaderStatus(
+        running=False, disabled=disabled, next_run_at=None if disabled else next_scheduled_run(),
+        last_error=read_last_error(save_dir),
+    )
+
+
+@router.put("/status/enabled")
+def set_downloader_enabled(state: DownloaderEnabled, request: Request, response: Response) -> DownloaderEnabled:
+    origin = request.headers.get("origin")
+    host = request.url.netloc
+    if origin is not None and origin not in {f"http://{host}", f"https://{host}"}:
+        raise HTTPException(403, "Downloader settings requests must come from the same site.")
+    try:
+        set_enabled(request.app.state.save_dir, state.enabled)
+    except OSError:
+        raise HTTPException(503, "Could not update the downloader's enabled status. Check save directory permissions.") from None
+    response.headers["Cache-Control"] = "no-store"
+    return state
 
 
 async def _send_downloader_updates(websocket: WebSocket) -> None:
@@ -125,9 +148,12 @@ async def _send_downloader_updates(websocket: WebSocket) -> None:
     previous = None
     async with aclosing(watch_status(save_dir)) as updates:
         async for update in updates:
+            update = update.copy()
+            disabled = await to_thread.run_sync(is_disabled, save_dir)
+            if disabled:
+                update["disabled"] = True
             if not update["running"]:
-                update = update.copy()
-                if (next_run := next_scheduled_run()) is not None:
+                if not disabled and (next_run := next_scheduled_run()) is not None:
                     update["next_run_at"] = next_run.isoformat()
                 if (last_error := await to_thread.run_sync(read_last_error, save_dir)) is not None:
                     update["last_error"] = asdict(last_error)

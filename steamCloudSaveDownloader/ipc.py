@@ -23,6 +23,7 @@ from .err import ERR_INFO, err_enum
 
 
 ENDPOINT_FILE = ".scsd-ipc.json"
+DISABLED_FILE = ".scsd.disabled"
 LOCALHOST = "127.0.0.1"
 ERROR_TABLE = "WEB_LAST_ERROR"
 _CONNECTION_ERRORS = (OSError, EOFError, AuthenticationError, RemoteError)
@@ -208,6 +209,24 @@ def is_running(save_dir: str | Path) -> bool:
     return True
 
 
+def is_disabled(save_dir: str | Path) -> bool:
+    return (Path(save_dir) / DISABLED_FILE).is_file()
+
+
+def set_enabled(save_dir: str | Path, enabled: bool) -> None:
+    marker = Path(save_dir) / DISABLED_FILE
+    if enabled:
+        marker.unlink(missing_ok=True)
+    else:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with marker.open("xb"):
+                pass
+        except FileExistsError:
+            if not marker.is_file():
+                raise
+
+
 def _connect_progress(endpoint: _Endpoint):
     manager = _StatusManager(address=endpoint.address, authkey=endpoint.authkey, serializer="xmlrpclib")
     try:
@@ -238,25 +257,28 @@ async def _watch_endpoint(endpoint: _Endpoint):
         if connection is not None:
             with connection:
                 connection.setblocking(False)
-                yield {"running": True, "pid": endpoint.pid}
-                try:
-                    await asyncio.get_running_loop().sock_recv(connection, 1)
-                except OSError:
-                    pass
+                while True:
+                    yield {"running": True, "pid": endpoint.pid}
+                    try:
+                        await asyncio.wait_for(asyncio.get_running_loop().sock_recv(connection, 1), timeout=1)
+                    except TimeoutError:
+                        continue
+                    except OSError:
+                        pass
+                    break
         return
 
     revision = -1
     while True:
         try:
-            latest, snapshot = await asyncio.to_thread(progress.wait_after, revision)
+            revision, snapshot = await asyncio.to_thread(progress.wait_after, revision)
         except _CONNECTION_ERRORS:
             return
-        if latest != revision:
-            revision = latest
-            update = {"running": True, "pid": endpoint.pid}
-            if snapshot is not None:
-                update["progress"] = snapshot
-            yield update
+        # The web service also checks the disable file when progress is unchanged.
+        update = {"running": True, "pid": endpoint.pid}
+        if snapshot is not None:
+            update["progress"] = snapshot
+        yield update
 
 
 async def watch_status(save_dir: str | Path):

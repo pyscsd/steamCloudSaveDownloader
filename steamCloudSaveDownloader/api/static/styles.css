@@ -64,12 +64,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .settings-help:hover [role="tooltip"] { visibility: visible; }
 .settings-checkbox { display: flex; align-items: center; gap: 0.35rem; }
 .settings-checkbox input { accent-color: var(--link); }
-.settings-fields :is(input:not([type="checkbox"]), select, textarea), .login-fields input, :is(.settings-actions, .dialog-actions) button, #steam-relogin { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
+.settings-fields :is(input:not([type="checkbox"]), select, textarea), .login-fields input, :is(.settings-actions, .dialog-actions, .status-action-row) button { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
 .settings-fields textarea { resize: vertical; }
 .settings-actions, .dialog-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 #settings-form > .settings-actions { padding: 0 1.25rem 1rem; }
-:is(.settings-actions, .dialog-actions) button:enabled, #steam-relogin { cursor: pointer; }
-:is(.settings-actions, .dialog-actions) button:enabled:hover, #steam-relogin:hover { background: var(--inset); }
+:is(.settings-actions, .dialog-actions, .status-action-row) button:enabled { cursor: pointer; }
+:is(.settings-actions, .dialog-actions, .status-action-row) button:enabled:hover { background: var(--inset); }
 #settings-save, #settings-confirm button[value="save"], #steam-login-submit { color: var(--link); font-weight: 600; }
 .confirmation-dialog { max-inline-size: min(26rem, calc(100% - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.7rem; background: var(--surface); color: inherit; }
 .confirmation-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
@@ -89,7 +89,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .log-refresh { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
 #log-auto-refresh { accent-color: var(--link); }
 #log-contents { max-block-size: 65vh; margin: 0 1.25rem 1.25rem; padding: 0.85rem; overflow: auto; border: 1px solid var(--border); border-radius: 0.4rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-.steam-session-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0 1.25rem 1rem; }
+.status-action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0 1.25rem 1rem; }
+.downloader-status-row { flex-wrap: nowrap; }
+.status-action-row button:disabled { opacity: 0.65; }
 .status-indicator { display: flex; align-items: center; gap: 0.5rem; --status-led: var(--muted); }
 .status-indicator:is([data-state="running"], [data-state="refreshed"], [data-state="signed_in"]) { --status-led: light-dark(#15803d, #4ade80); }
 .status-indicator[data-state="idle"] { --status-led: light-dark(#ae7a00, #facc15); }
@@ -165,7 +167,7 @@ th { text-align: start; }
 @media (max-width: 38rem) {
   .app-layout { flex-direction: column; align-items: stretch; gap: 0.75rem; }
   #sidebar { flex: none; }
-  h2, .view-panel > .message:not(:empty), .steam-session-row, .run-progress, #game-search:not([hidden]), #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
+  h2, .view-panel > .message:not(:empty), .status-action-row, .run-progress, #game-search:not([hidden]), #games > thead th, .game-row td, .game-toggle { padding-inline: 0.75rem; }
   #last-error { margin-inline: 0.75rem; }
   #games > thead .app-id { width: 7.5rem; }
   .game-panel { padding-inline: 0.75rem; }
