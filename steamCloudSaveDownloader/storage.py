@@ -6,8 +6,12 @@ from .err import err_enum
 import datetime
 import logging
 import signal
+from collections.abc import Callable
+from threading import current_thread, main_thread
 
 logger = logging.getLogger('scsd')
+
+VersionRemoval = tuple[int, int, pathlib.Path, datetime.datetime]
 
 class keyboard_interrupt_handler:
     def __enter__(self):
@@ -25,6 +29,8 @@ class keyboard_interrupt_handler:
 
 def key_interrupt_atomic(func):
     def wrapper(*args, **kwargs):
+        if current_thread() is not main_thread():
+            return func(*args, **kwargs)
         with keyboard_interrupt_handler():
             retval = func(*args, **kwargs)
         return retval
@@ -163,8 +169,11 @@ class storage:
                 e.set_additional_info(filename + version_suffix)
                 e.log()
 
-    def compact(self, app_ids: list[int]):
-        versions_to_remove = []
+    def compact(
+        self, app_ids: list[int], *, confirm: Callable[[str, list[VersionRemoval]], bool] | None = None
+    ) -> int:
+        preview = []
+        versions_to_remove: list[VersionRemoval] = []
         save_root = pathlib.Path(self.location).resolve()
         for app_id, game_name in sorted(self.db_.get_stored_game_names(app_ids)):
             game_dir = self.db_.get_game_dir(app_id)
@@ -176,6 +185,7 @@ class storage:
                 path = save_root / game_dir / file_path / filename
                 latest_paths[file_id] = path.parent.resolve() / path.name
             current_paths = set(latest_paths.values())
+            game_preview = []
 
             for file_id, latest in latest_paths.items():
                 versions = self.db_.get_file_version_by_file_id(file_id)
@@ -199,28 +209,39 @@ class storage:
                     logger.warning(f"Skipping {latest} because a backup path is also a current save")
                     continue
 
-                print(f"{game_name} ({app_id})")
-                print(f"  Keep:   {latest} ({versions[0][0]})")
-                for version_date, version_num, path in removals:
-                    print(f"  Remove: {path} ({version_date})")
-                    versions_to_remove.append((file_id, version_num, path))
+                older_count = len(removals)
+                label = "older version" if older_count == 1 else "older versions"
+                game_preview.extend((
+                    f"  {latest}",
+                    f"    Keep: {versions[0][0]}",
+                    f"    Remove: {older_count} {label}",
+                ))
+                versions_to_remove.extend((file_id, number, path, date) for date, number, path in removals)
 
-        if not versions_to_remove:
-            print("No older save versions to remove.")
-            return
+            if game_preview:
+                preview.append(f"{game_name} ({app_id}):\n" + "\n".join(game_preview))
 
         count = len(versions_to_remove)
-        try:
-            answer = input(f"Remove {count} older save version(s)? [y/n] ")
-        except EOFError:
-            answer = "n"
-        if answer.strip().lower() != "y":
-            print("Compaction cancelled.")
-            return
+        text = "\n\n".join(preview) if count else "No older save versions to remove."
+        if confirm is None:
+            print(text)
+            if not count:
+                return 0
+            try:
+                answer = input(f"Remove {count} older save version(s)? [y/n] ")
+            except EOFError:
+                answer = "n"
+            if answer.strip().lower() != "y":
+                print("Compaction cancelled.")
+                return 0
+        elif not confirm(text, versions_to_remove) or not count:
+            return 0
 
-        for file_id, version_num, path in versions_to_remove:
+        for file_id, version_num, path, _ in versions_to_remove:
             self.remove_older_version(file_id, version_num, path)
-        print(f"Removed {count} older save version(s).")
+        if confirm is None:
+            print(f"Removed {count} older save version(s).")
+        return count
 
     @key_interrupt_atomic
     def remove_older_version(self, file_id: int, version_num: int, path: pathlib.Path):

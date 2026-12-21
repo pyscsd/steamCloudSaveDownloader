@@ -466,7 +466,7 @@ function renderGame(game: SteamApp) {
     detailRow.hidden = !expanded;
     loadFiles(expanded);
   });
-  return { game, row, detailRow };
+  return { game, row, detailRow, loadFiles };
 }
 
 function setupGameTargetHighlights(entries: ReadonlyMap<number, GameEntry>) {
@@ -563,25 +563,39 @@ function setupGameSelection(entries: ReadonlyMap<number, GameEntry>) {
   const toggle = element<HTMLButtonElement>("#game-selection-toggle");
   const include = element<HTMLButtonElement>("#game-include");
   const exclude = element<HTMLButtonElement>("#game-exclude");
+  const compact = element<HTMLButtonElement>("#game-compact");
+  const downloaderStatus = element("#downloader-status");
   const count = element("#game-selection-count");
   const feedback = element("#game-selection-status");
   const dialog = element<HTMLDialogElement>("#game-target-confirm");
   const title = element("#game-target-title", dialog);
   const message = element("#game-target-message", dialog);
+  const compactDialog = element<HTMLDialogElement>("#game-compact-confirm");
+  const compactTitle = element("#game-compact-title", compactDialog);
+  const compactSummary = element("#game-compact-summary", compactDialog);
+  const preview = element("#game-compact-preview", compactDialog);
+  const compactCancel = element("#game-compact-cancel", compactDialog);
+  const compactApply = element<HTMLButtonElement>("#game-compact-apply", compactDialog);
   let busy = false;
   let pending: SettingsSnapshot | undefined;
+  let confirmedPlan: { appIds: number[] | null; revision: string } | undefined;
 
   function updateSelection() {
     const selecting = gamesTable.hasAttribute("data-selecting");
     const selected = gamesTable.querySelectorAll(".game-select:checked").length;
     toggle.disabled = busy || (!selecting && !entries.size);
     include.disabled = exclude.disabled = busy || !selecting || !selected;
+    const idle = downloaderStatus.dataset.state === "idle";
+    compact.title = idle ? "" : "Compaction is available only while scsd is idle.";
+    compact.disabled = !idle || busy || (selecting ? !selected : !entries.size);
+    compactApply.disabled = !idle;
     if (selecting) count.textContent = `${selected} selected`;
   }
 
   function setSelecting(selecting: boolean) {
     gamesTable.toggleAttribute("data-selecting", selecting);
     toggle.textContent = selecting ? "Cancel" : "Select";
+    compact.textContent = selecting ? "Compact selected" : "Compact all games";
     count.hidden = include.hidden = exclude.hidden = !selecting;
     if (!selecting) {
       for (const checkbox of gamesTable.querySelectorAll<HTMLInputElement>(".game-select:checked")) {
@@ -591,9 +605,13 @@ function setupGameSelection(entries: ReadonlyMap<number, GameEntry>) {
     updateSelection();
   }
 
-  async function prepare(action: "include" | "exclude") {
-    const selected = Array.from(gamesTable.querySelectorAll<HTMLInputElement>(".game-select:checked"),
+  function selectedAppIds() {
+    return Array.from(gamesTable.querySelectorAll<HTMLInputElement>(".game-select:checked"),
       (checkbox) => Number(checkbox.value));
+  }
+
+  async function prepare(action: "include" | "exclude") {
+    const selected = selectedAppIds();
     if (busy || !selected.length) return;
     busy = true;
     updateSelection();
@@ -666,7 +684,73 @@ function setupGameSelection(entries: ReadonlyMap<number, GameEntry>) {
       updateSelection();
     }
   });
+
+  async function requestCompaction<T>(appIds: number[] | null, revision?: string) {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    if (revision) headers.set("If-Match", revision);
+    const response = await fetch(`${api}/compact`, {
+      method: "POST", headers, body: JSON.stringify({ app_ids: appIds }), cache: "no-store",
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(typeof data.detail === "string" ? data.detail : "Compaction request failed.");
+    }
+    return { data: data as T, revision: response.headers.get("ETag") };
+  }
+
+  compact.addEventListener("click", async () => {
+    if (compact.disabled) return;
+    const appIds = gamesTable.hasAttribute("data-selecting") ? selectedAppIds() : null;
+    busy = true;
+    updateSelection();
+    feedback.textContent = "Preparing compaction preview…";
+    try {
+      const { data, revision } = await requestCompaction<{ text: string; count: number }>(appIds);
+      if (!revision) throw new Error("Could not read the compaction preview revision.");
+      confirmedPlan = data.count ? { appIds, revision } : undefined;
+      compactTitle.textContent = appIds ? "Compact selected games?" : "Compact all games?";
+      compactSummary.textContent = data.count
+        ? `Remove ${data.count} older save version${data.count === 1 ? "" : "s"}.` : "";
+      preview.textContent = data.text;
+      compactApply.hidden = !data.count;
+      compactCancel.textContent = data.count ? "Cancel" : "Close";
+      compactDialog.returnValue = "";
+      feedback.textContent = "";
+      compactDialog.showModal();
+      preview.scrollTop = 0;
+    } catch (error) {
+      feedback.textContent = errorMessage(error);
+    } finally {
+      busy = false;
+      updateSelection();
+    }
+  });
+
+  compactDialog.addEventListener("close", async () => {
+    const plan = confirmedPlan;
+    confirmedPlan = undefined;
+    if (compactDialog.returnValue !== "compact" || !plan) return;
+
+    busy = true;
+    updateSelection();
+    feedback.textContent = "Compacting backups…";
+    try {
+      const { data } = await requestCompaction<{ removed: number }>(plan.appIds, plan.revision);
+      setSelecting(false);
+      feedback.textContent = `Removed ${data.removed} older save version${data.removed === 1 ? "" : "s"}.`;
+    } catch (error) {
+      feedback.textContent = errorMessage(error);
+    } finally {
+      const affected = plan.appIds && new Set(plan.appIds);
+      for (const [appId, { detailRow, loadFiles }] of entries) {
+        if (!detailRow.hidden && (!affected || affected.has(appId))) void loadFiles(true);
+      }
+      busy = false;
+      updateSelection();
+    }
+  });
   gamesTable.addEventListener("change", updateSelection);
+  new MutationObserver(updateSelection).observe(downloaderStatus, { attributeFilter: ["data-state"] });
   return updateSelection;
 }
 

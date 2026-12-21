@@ -49,14 +49,30 @@ def assert_versions(save_dir, database, app_id, count):
 
 @pytest.mark.parametrize("answer", ["n\n", ""])
 def test_compaction_cancellation(tmp_path, archive, answer):
+    first = datetime.datetime(2025, 1, 1)
+    folder = "saves/slot2"
+    latest = tmp_path / "123" / folder / "slot2.dat"
+    latest.parent.mkdir()
+    latest.write_text("older")
+    archive.add_new_files([("slot2.dat", folder, 123, first)])
+    file_id = archive.get_file_id(123, folder, "slot2.dat")
+    storage(tmp_path, archive).rotate_file(123, "slot2.dat", folder, file_id, first + datetime.timedelta(days=1))
+    latest.write_text("latest")
+
     result = run_compact(["-d", str(tmp_path), "--compact", "123,456"], answer)
 
     assert result.returncode == 0, result.stderr
-    assert "Game 123 (123)" in result.stdout
+    assert result.stdout.count("Game 123 (123):") == 1
     assert "Game 456 (456)" in result.stdout
     assert "Game 789" not in result.stdout
-    assert result.stdout.index("save.dat.scsd_1") < result.stdout.index("[y/n]")
+    game_preview = result.stdout.split("Game 456 (456):")[0]
+    primary = latest.parent.parent / "save.dat"
+    assert f"  {primary}\n    Keep: 2025-01-03 00:00:00\n    Remove: 2 older versions" in game_preview
+    assert f"  {latest}\n    Keep: 2025-01-02 00:00:00\n    Remove: 1 older version" in game_preview
+    assert ".scsd_1" not in result.stdout
+    assert result.stdout.index("Remove: 1 older version") < result.stdout.index("[y/n]")
     assert "Compaction cancelled." in result.stdout
+    assert latest.with_name("slot2.dat.scsd_1").is_file()
     for app_id in (123, 456, 789):
         assert_versions(tmp_path, archive, app_id, 3)
 
@@ -122,3 +138,59 @@ def test_compact_preserves_current_save_with_backup_suffix(tmp_path, archive):
     assert result.returncode == 0, result.stderr
     assert "a backup path is also a current save" in result.stderr
     assert_versions(tmp_path, archive, 123, 3)
+
+
+def test_web_compaction_requires_current_preview_and_shares_run_lock(tmp_path, archive):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from steamCloudSaveDownloader.__main__ import create_lock_file, delete_lock_file
+    from steamCloudSaveDownloader.api.app import create_app
+
+    selected = {"app_ids": [123, 456]}
+    all_games = {"app_ids": None}
+    compact = "/api/v1/apps/compact"
+    with TestClient(create_app(tmp_path), base_url="http://scsd.test") as client:
+        response = client.post(compact, json=selected)
+        assert response.status_code == 200
+        assert response.json()["count"] == 4
+        text = response.json()["text"]
+        assert "Game 123 (123)" in text and "Game 456 (456)" in text and "Game 789" not in text
+        assert "Keep: 2025-01-03 00:00:00" in text and "Remove: 2 older versions" in text
+        revision = {"If-Match": response.headers["etag"]}
+        assert client.post(compact, json={"app_ids": []}, headers=revision).status_code == 422
+        assert client.post(compact, json=all_games, headers=revision).status_code == 412
+        assert client.post(compact, json=selected, headers={**revision, "Origin": "https://other.test"}).status_code == 403
+        create_lock_file(tmp_path)
+        try:
+            assert client.post(compact, json=selected).status_code == 409
+            assert client.post(compact, json=selected, headers=revision).status_code == 409
+        finally:
+            delete_lock_file(tmp_path)
+
+        file_id = archive.get_file_id(123, "saves", "save.dat")
+        with archive.con:
+            archive.con.execute(
+                "UPDATE VERSION SET time = ? WHERE file_id = ? AND version_num = 1",
+                (datetime.datetime(2025, 1, 4), file_id),
+            )
+        assert client.post(compact, json=selected, headers=revision).status_code == 412
+        for app_id in (123, 456, 789):
+            assert_versions(tmp_path, archive, app_id, 3)
+
+        response = client.post(compact, json=selected)
+        result = client.post(compact, json=selected, headers={"If-Match": response.headers["etag"]})
+        assert result.status_code == 200
+        assert result.json() == {"removed": 4}
+        for app_id in (123, 456):
+            assert_versions(tmp_path, archive, app_id, 1)
+        assert_versions(tmp_path, archive, 789, 3)
+
+        response = client.post(compact, json=all_games)
+        assert response.json()["count"] == 2
+        result = client.post(compact, json=all_games, headers={"If-Match": response.headers["etag"]})
+        assert result.status_code == 200
+        assert result.json() == {"removed": 2}
+        assert_versions(tmp_path, archive, 789, 1)
+        assert client.post(compact, json=all_games).json()["count"] == 0

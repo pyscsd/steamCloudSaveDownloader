@@ -77,6 +77,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 #settings-save, :is(#settings-confirm, #game-target-confirm) button[value="save"], #steam-login-submit { color: var(--link); font-weight: 600; }
 .confirmation-dialog { max-inline-size: min(26rem, calc(100% - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.7rem; background: var(--surface); color: inherit; }
 .confirmation-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+#game-compact-confirm { max-inline-size: min(48rem, calc(100% - 2rem)); }
+#game-compact-preview { max-block-size: 45vh; overflow: auto; padding: 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dialog-actions { justify-content: end; }
 :is(#relogin-dialog, #steam-login-dialog) pre { padding: 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 #relogin-dialog button[value="cancel"] { background: #fff; color: #18272e; }

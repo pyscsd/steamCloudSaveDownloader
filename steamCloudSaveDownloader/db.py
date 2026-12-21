@@ -57,8 +57,12 @@ class db:
             self.initialize_schema()
 
     def __del__(self):
+        self.close()
+
+    def close(self):
         if hasattr(self, 'con'):
             self.con.close()
+            del self.con
 
     def commit(self):
         self.con.commit()

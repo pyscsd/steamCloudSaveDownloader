@@ -21,6 +21,7 @@ import sys
 import traceback
 
 import psutil
+from filelock import FileLock, Timeout
 
 logger = None
 
@@ -298,8 +299,19 @@ def _is_lock_holder_running(pid: int | None) -> bool:
 
 def create_lock_file(path_):
     lock_path = os.path.join(path_, g_lock_file_name)
-    if os.path.isfile(lock_path):
+    try:
+        with FileLock(f"{lock_path}.guard", timeout=0):
+            _create_pid_lock(lock_path)
+    except (Timeout, FileExistsError) as exc:
+        raise err.err(err.err_enum.LOCKED) from exc
+
+def _create_pid_lock(lock_path):
+    logger = logging.getLogger('scsd')
+    try:
         lock_pid = _read_lock_pid(lock_path)
+    except FileNotFoundError:
+        pass
+    else:
         logger.warning(f"Got lock file pid: {lock_pid}")
         if _is_lock_holder_running(lock_pid):
             exception = err.err(err.err_enum.LOCKED)
@@ -312,7 +324,7 @@ def create_lock_file(path_):
             f"{f', PID: {lock_pid}' if lock_pid is not None else ''})")
         os.remove(lock_path)
 
-    with open(lock_path, 'w') as f:
+    with open(lock_path, 'x') as f:
         f.write(str(os.getpid()))
 
 def delete_lock_file(path_):

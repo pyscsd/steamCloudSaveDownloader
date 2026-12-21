@@ -3,20 +3,24 @@ import stat
 from contextlib import aclosing, closing, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from anyio import create_task_group, to_thread
-from fastapi import APIRouter, HTTPException, Path as PathParameter, Query, Request, Response
+from fastapi import APIRouter, Header, HTTPException, Path as PathParameter, Query, Request, Response
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from ..db import DB_FILENAME, has_table
+from ..__main__ import create_lock_file, delete_lock_file
+from ..db import DB_FILENAME, db, has_table
+from ..err import err, err_enum
 from ..ipc import LastError, is_disabled, is_running, read_last_error, set_enabled, watch_status
-from ..storage import storage
+from ..storage import VersionRemoval, storage
 from .schedule import next_scheduled_run
+from .settings import APP_ID
 
 
 router = APIRouter(tags=["Backups"])
@@ -29,6 +33,10 @@ STEAM_TIME_ZONE = ZoneInfo("America/Los_Angeles")
 class SteamApp(BaseModel):
     app_id: int
     name: str
+
+
+class CompactSelection(BaseModel, strict=True, extra="forbid"):
+    app_ids: Annotated[list[APP_ID], Field(min_length=1)] | None
 
 
 class DownloaderStatus(BaseModel):
@@ -193,6 +201,58 @@ def list_apps(request: Request) -> list[SteamApp]:
             "SELECT app_id, game_name AS name FROM GAMES ORDER BY game_name COLLATE NOCASE, app_id"
         )
         return [SteamApp(**row) for row in rows]
+
+
+@router.post("/apps/compact")
+def compact_backups(
+    selection: CompactSelection, request: Request, response: Response, if_match: Annotated[str | None, Header()] = None
+) -> dict[str, int | str]:
+    origin = request.headers.get("origin")
+    if origin is not None and origin not in {f"http://{request.url.netloc}", f"https://{request.url.netloc}"}:
+        raise HTTPException(403, "Compaction requests must come from the same site.")
+
+    save_dir = request.app.state.save_dir
+    if is_running(save_dir):
+        raise HTTPException(409, "Compaction is available only while scsd is idle.")
+
+    preview = {"text": "No older save versions to remove.", "count": 0}
+    app_ids = sorted(set(selection.app_ids or []))
+    revision = ""
+
+    def confirm(text: str, removals: list[VersionRemoval]) -> bool:
+        nonlocal revision
+        preview.update(text=text, count=len(removals))
+        revision = '"' + sha256(repr((app_ids, text, removals)).encode()).hexdigest() + '"'
+        return if_match == revision
+
+    removed = 0
+    try:
+        with _read_database(save_dir) as connection:
+            has_backups = connection is not None
+        if has_backups:
+            create_lock_file(save_dir)
+            try:
+                with closing(db(save_dir)) as catalog:
+                    removed = storage(save_dir, catalog).compact(app_ids, confirm=confirm)
+            finally:
+                delete_lock_file(save_dir)
+        else:
+            confirm("No older save versions to remove.", [])
+    except err as exc:
+        if exc.err_enum == err_enum.LOCKED:
+            raise HTTPException(409, "Compaction is available only while scsd is idle.") from None
+        exc.log()
+        raise HTTPException(409, "Compaction stopped. Open a new preview to see what remains.") from None
+    except (OSError, sqlite3.Error):
+        raise HTTPException(503, "Could not access the backup catalog or files.") from None
+
+    response.headers["Cache-Control"] = "no-store"
+    if if_match is None:
+        response.headers["ETag"] = revision
+        return preview
+    if if_match != revision:
+        raise HTTPException(412, "The backups changed since the preview. Open a new preview before compacting.")
+    return {"removed": removed}
 
 
 @router.get("/apps/{app_id}/files", responses={404: {"description": "Steam app not found"}})
