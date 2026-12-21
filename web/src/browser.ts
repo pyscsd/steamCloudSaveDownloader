@@ -1,5 +1,6 @@
 import { setupLogViewer } from "./logs.js";
-import { setupSettings } from "./settings.js";
+import { requestSettings, setupSettings } from "./settings.js";
+import type { SettingsSaved, SettingsSnapshot } from "./settings.js";
 import { errorMessage, getJson } from "./api.js";
 import type { DownloaderStatus, DownloadProgress, SaveFile, SaveFileInfo, Settings, SteamApp, SteamSessionStatus } from "./api.js";
 import { element } from "./dom.js";
@@ -441,7 +442,8 @@ function renderGame(game: SteamApp) {
   const toggle = element<HTMLButtonElement>(".game-toggle", entry);
   const detailRow = element<HTMLTableRowElement>(".game-details", entry);
   const panel = element(".game-panel", entry);
-  element(".game-name", toggle).textContent = game.name;
+  row.querySelectorAll(".game-name, .game-choice-name").forEach((name) => { name.textContent = game.name; });
+  element<HTMLInputElement>(".game-select", row).value = String(game.app_id);
   element(".app-id", entry).textContent = String(game.app_id);
   detailRow.id = `game-${game.app_id}-details`;
   toggle.setAttribute("aria-controls", detailRow.id);
@@ -487,9 +489,10 @@ function setupGameTargetHighlights(entries: ReadonlyMap<number, GameEntry>) {
       const targetMode = listed.has(appId) ? mode : "";
       row.dataset.targetMode = hasUnlistedGames ? targetMode : "";
       row.title = targetMode ? description : "";
-      const toggle = element(".game-toggle", row);
-      if (targetMode) toggle.setAttribute("aria-description", description);
-      else toggle.removeAttribute("aria-description");
+      for (const control of row.querySelectorAll(".game-toggle, .game-select")) {
+        if (targetMode) control.setAttribute("aria-description", description);
+        else control.removeAttribute("aria-description");
+      }
     }
   }
 
@@ -556,11 +559,123 @@ function setupGameSearch(entries: ReadonlyMap<number, GameEntry>) {
   return updateSearch;
 }
 
+function setupGameSelection(entries: ReadonlyMap<number, GameEntry>) {
+  const toggle = element<HTMLButtonElement>("#game-selection-toggle");
+  const include = element<HTMLButtonElement>("#game-include");
+  const exclude = element<HTMLButtonElement>("#game-exclude");
+  const count = element("#game-selection-count");
+  const feedback = element("#game-selection-status");
+  const dialog = element<HTMLDialogElement>("#game-target-confirm");
+  const title = element("#game-target-title", dialog);
+  const message = element("#game-target-message", dialog);
+  let busy = false;
+  let pending: SettingsSnapshot | undefined;
+
+  function updateSelection() {
+    const selecting = gamesTable.hasAttribute("data-selecting");
+    const selected = gamesTable.querySelectorAll(".game-select:checked").length;
+    toggle.disabled = busy || (!selecting && !entries.size);
+    include.disabled = exclude.disabled = busy || !selecting || !selected;
+    if (selecting) count.textContent = `${selected} selected`;
+  }
+
+  function setSelecting(selecting: boolean) {
+    gamesTable.toggleAttribute("data-selecting", selecting);
+    toggle.textContent = selecting ? "Cancel" : "Select";
+    count.hidden = include.hidden = exclude.hidden = !selecting;
+    if (!selecting) {
+      for (const checkbox of gamesTable.querySelectorAll<HTMLInputElement>(".game-select:checked")) {
+        checkbox.checked = false;
+      }
+    }
+    updateSelection();
+  }
+
+  async function prepare(action: "include" | "exclude") {
+    const selected = Array.from(gamesTable.querySelectorAll<HTMLInputElement>(".game-select:checked"),
+      (checkbox) => Number(checkbox.value));
+    if (busy || !selected.length) return;
+    busy = true;
+    updateSelection();
+    feedback.textContent = "Loading download settings…";
+    try {
+      const { values, revision } = await requestSettings(settingsUrl);
+      const mode = values.mode || action;
+      const appIds = new Set(values.mode ? values.app_ids : []);
+      const previousSize = appIds.size;
+      for (const id of selected) {
+        if (mode === action) appIds.add(id);
+        else appIds.delete(id);
+      }
+
+      const verb = action === "include" ? "Include" : "Exclude";
+      if (mode === values.mode && previousSize === appIds.size) {
+        feedback.textContent = `The selected games are already ${action}d in the download settings.`;
+        return;
+      }
+
+      pending = { values: { ...values, mode, app_ids: [...appIds] }, revision };
+      const games = selected.length === 1 ? "1 selected game" : `${selected.length} selected games`;
+      title.textContent = `${verb} ${games}?`;
+      if (values.mode) {
+        const list = mode === "include" ? "Include" : "Exclude";
+        message.textContent = mode === action
+          ? `The selected games will be added to the ${list} list.`
+          : `The selected games will be removed from the ${list} list.`;
+      } else {
+        message.textContent = action === "include"
+          ? "Download targets will be limited to the selected games."
+          : "The selected games will be skipped during downloads.";
+      }
+      dialog.returnValue = "";
+      feedback.textContent = "";
+      dialog.showModal();
+    } catch (error) {
+      feedback.textContent = errorMessage(error);
+    } finally {
+      busy = false;
+      updateSelection();
+    }
+  }
+
+  toggle.addEventListener("click", () => {
+    feedback.textContent = "";
+    setSelecting(!gamesTable.hasAttribute("data-selecting"));
+  });
+  include.addEventListener("click", () => { void prepare("include"); });
+  exclude.addEventListener("click", () => { void prepare("exclude"); });
+  dialog.addEventListener("close", async () => {
+    const update = pending;
+    pending = undefined;
+    if (dialog.returnValue !== "save" || !update) return;
+
+    busy = true;
+    updateSelection();
+    feedback.textContent = "Saving download settings…";
+    try {
+      const snapshot = await requestSettings(settingsUrl, update);
+      element("#settings-form").dispatchEvent(new CustomEvent<SettingsSaved>("settings-saved", {
+        detail: { previousRevision: update.revision, snapshot },
+      }));
+      setSelecting(false);
+      feedback.textContent = "Download settings saved. Changes will apply on the next downloader run.";
+    } catch (error) {
+      feedback.textContent = errorMessage(error);
+    } finally {
+      busy = false;
+      updateSelection();
+    }
+  });
+  gamesTable.addEventListener("change", updateSelection);
+  return updateSelection;
+}
+
 function setupGames() {
   const entries = new Map<number, GameEntry>();
   const body = gamesTable.tBodies[0];
   const updateSearch = setupGameSearch(entries);
   const updateHighlights = setupGameTargetHighlights(entries);
+  const updateSelection = setupGameSelection(entries);
   let pending: AbortController | undefined;
 
   return async () => {
@@ -587,7 +702,7 @@ function setupGames() {
           entry = renderGame(game);
           entries.set(game.app_id, entry);
         } else if (entry.game.name !== game.name) {
-          element(".game-name", entry.row).textContent = game.name;
+          entry.row.querySelectorAll(".game-name, .game-choice-name").forEach((name) => { name.textContent = game.name; });
           entry.game = game;
         }
         const { row, detailRow } = entry;
@@ -599,6 +714,7 @@ function setupGames() {
       }
 
       updateSearch();
+      updateSelection();
       void updateHighlights();
     } catch (error) {
       if (!request.signal.aborted) status.textContent = `Could not load games. ${errorMessage(error)}`;

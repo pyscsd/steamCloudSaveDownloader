@@ -2,6 +2,34 @@ import { errorMessage } from "./api.js";
 import type { Settings } from "./api.js";
 import { element } from "./dom.js";
 
+export interface SettingsSnapshot {
+  values: Settings;
+  revision: string;
+}
+
+export interface SettingsSaved {
+  previousRevision: string;
+  snapshot: SettingsSnapshot;
+}
+
+export async function requestSettings(url: URL, update?: SettingsSnapshot): Promise<SettingsSnapshot> {
+  const response = await fetch(url, update ? {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", "If-Match": update.revision },
+    body: JSON.stringify(update.values),
+    cache: "no-store",
+  } : { cache: "no-store" });
+  const values: unknown = await response.json();
+  if (!response.ok) {
+    const { detail } = values as { detail?: string | { msg: string }[] };
+    const message = Array.isArray(detail) ? detail[0]?.msg.replace(/^Value error, /, "") : detail;
+    throw new Error(message || `Request failed (${response.status}).`);
+  }
+  const revision = response.headers.get("ETag");
+  if (!revision) throw new Error("Could not read the settings revision.");
+  return { values: values as Settings, revision };
+}
+
 export function setupSettings(url: URL) {
   const form = element<HTMLFormElement>("#settings-form");
   const status = element("#settings-status");
@@ -21,8 +49,7 @@ export function setupSettings(url: URL) {
     path: element<HTMLInputElement>("#settings-script-path", form),
     level: element<HTMLSelectElement>("#settings-level", form),
   };
-  let revision: string | null = null;
-  let savedAppIds: number[] = [];
+  let saved: SettingsSnapshot | undefined;
   let loading = false;
   let pending: Settings | null = null;
 
@@ -66,6 +93,11 @@ export function setupSettings(url: URL) {
     setFieldVisible(fields.level, fields.notifier.value !== "");
   }
 
+  function loadTargets(values: Settings) {
+    fields.mode.value = values.mode;
+    fields.app_ids.value = values.app_ids.join(", ");
+  }
+
   function loadFields(values: Settings) {
     if (![0, 1, 2, 3].includes(values.log_level)) {
       fields.log_level.add(new Option(`Debug (${values.log_level})`, String(values.log_level)));
@@ -76,8 +108,7 @@ export function setupSettings(url: URL) {
     fields.save_dir.value = values.save_dir;
     fields.rotation.value = String(values.rotation);
     fields.log_level.value = String(values.log_level);
-    fields.mode.value = values.mode;
-    fields.app_ids.value = values.app_ids.join(", ");
+    loadTargets(values);
     fields.notify_if_no_change.checked = values.notify_if_no_change;
     fields.notifier.value = values.notifier;
     fields.webhook.value = values.webhook;
@@ -86,26 +117,23 @@ export function setupSettings(url: URL) {
     updateConditionalFields();
   }
 
-  async function request(options: RequestInit = {}): Promise<Settings> {
-    const response = await fetch(url, { ...options, cache: "no-store" });
-    const values: unknown = await response.json();
-    if (!response.ok) {
-      const { detail } = values as { detail?: string | { msg: string }[] };
-      const message = Array.isArray(detail) ? detail[0]?.msg.replace(/^Value error, /, "") : detail;
-      throw new Error(message || `Request failed (${response.status}).`);
-    }
-    const settings = values as Settings;
-    revision = response.headers.get("ETag");
-    savedAppIds = settings.app_ids;
-    return settings;
-  }
+  form.addEventListener("settings-saved", (event) => {
+    if (!(event instanceof CustomEvent)) return;
+    const { previousRevision, snapshot }: SettingsSaved = event.detail;
+    if (!saved || saved.revision !== previousRevision ||
+        fields.mode.value !== saved.values.mode || fields.app_ids.value !== saved.values.app_ids.join(", ")) return;
+    saved = snapshot;
+    loadTargets(snapshot.values);
+    updateConditionalFields();
+  });
 
   async function load() {
     if (loading || !form.hidden) return;
     loading = true;
     status.textContent = "Loading settings…";
     try {
-      loadFields(await request());
+      saved = await requestSettings(url);
+      loadFields(saved.values);
       form.hidden = false;
       status.textContent = "";
     } catch (error) {
@@ -135,7 +163,7 @@ export function setupSettings(url: URL) {
       rotation: fields.rotation.valueAsNumber,
       log_level: Number(fields.log_level.value),
       mode: fields.mode.value as Settings["mode"],
-      app_ids: fields.app_ids.disabled ? savedAppIds : ids.map(Number),
+      app_ids: fields.app_ids.disabled ? saved?.values.app_ids ?? [] : ids.map(Number),
       notify_if_no_change: fields.notify_if_no_change.checked,
       notifier: fields.notifier.value as Settings["notifier"],
       webhook: fields.webhook.value.trim(),
@@ -149,15 +177,11 @@ export function setupSettings(url: URL) {
   dialog.addEventListener("close", async () => {
     const values = pending;
     pending = null;
-    if (dialog.returnValue !== "save" || !values || !revision) return;
+    if (dialog.returnValue !== "save" || !values || !saved) return;
     save.disabled = true;
     status.textContent = "Saving settings…";
     try {
-      await request({
-        method: "PUT",
-        headers: { "Content-Type": "application/json", "If-Match": revision },
-        body: JSON.stringify(values),
-      });
+      saved = await requestSettings(url, { values, revision: saved.revision });
       status.textContent = "Settings saved. Changes will apply on the next downloader run.";
       form.dispatchEvent(new Event("settings-saved"));
     } catch (error) {

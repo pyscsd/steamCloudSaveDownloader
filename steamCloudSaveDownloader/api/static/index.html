@@ -6,7 +6,7 @@
   <title>Steam Cloud Save Downloader</title>
   <link rel="icon" type="image/jpeg" sizes="256x256" href="./assets/favicon.jpg">
   <script src="./assets/js/theme.js"></script>
-  <link rel="stylesheet" href="./assets/styles.css?v=13">
+  <link rel="stylesheet" href="./assets/styles.css?v=15">
   <link id="fuse-module" rel="modulepreload" href="https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs"
         integrity="sha384-JcbM+6Eb6qkuZjvSv/CH04r0B5nEEX6FdTPGIy/IxkZDKOhVTm1oXZF6B1NaQhMr" crossorigin="anonymous">
   <script type="module" src="./assets/js/browser.js"></script>
@@ -152,11 +152,20 @@
           </dialog>
         </section>
         <section id="files-panel" class="view-panel" role="tabpanel" aria-labelledby="files-tab" tabindex="0" hidden>
-          <h2 id="games-title">Games</h2>
+          <div class="files-heading">
+            <h2 id="games-title">Games</h2>
+            <div class="game-selection-controls">
+              <span id="game-selection-count" class="message" role="status" hidden></span>
+              <button id="game-include" type="button" hidden disabled>Include</button>
+              <button id="game-exclude" type="button" hidden disabled>Exclude</button>
+              <button id="game-selection-toggle" type="button" aria-controls="games" disabled>Select</button>
+            </div>
+          </div>
           <div id="game-search" role="search" aria-label="Games" hidden>
             <input id="game-query" type="search" aria-label="Search by game name or App ID" aria-controls="games" placeholder="Search by game name or App ID" autocomplete="off">
             <button id="clear-game-search" type="button" aria-label="Clear game search" disabled>Clear</button>
           </div>
+          <p id="game-selection-status" class="message" role="status"></p>
           <p id="games-status" class="message" role="status">Loading games…</p>
           <table id="games" aria-labelledby="games-title" hidden>
             <thead>
@@ -164,6 +173,17 @@
             </thead>
             <tbody></tbody>
           </table>
+          <dialog id="game-target-confirm" class="confirmation-dialog" aria-labelledby="game-target-title" aria-describedby="game-target-message game-target-timing">
+            <form method="dialog">
+              <h3 id="game-target-title"></h3>
+              <p id="game-target-message"></p>
+              <p id="game-target-timing">Changes will apply on the next downloader run.</p>
+              <div class="dialog-actions">
+                <button value="cancel" autofocus>Cancel</button>
+                <button value="save">Save</button>
+              </div>
+            </form>
+          </dialog>
         </section>
         <section id="settings-panel" class="view-panel" role="tabpanel" aria-labelledby="settings-tab" tabindex="0" hidden>
           <h2>Settings</h2>
@@ -275,6 +295,10 @@
           <span class="chevron" aria-hidden="true"></span>
           <span class="game-name"></span>
         </button>
+        <label class="game-choice">
+          <input class="game-select" type="checkbox">
+          <span class="game-choice-name"></span>
+        </label>
       </th>
       <td class="app-id"></td>
     </tr>
