@@ -6,7 +6,7 @@
   <title>Steam Cloud Save Downloader</title>
   <link rel="icon" type="image/jpeg" sizes="256x256" href="./assets/favicon.jpg">
   <script src="./assets/js/theme.js"></script>
-  <link rel="stylesheet" href="./assets/styles.css?v=16">
+  <link rel="stylesheet" href="./assets/styles.css?v=17">
   <link id="fuse-module" rel="modulepreload" href="https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs"
         integrity="sha384-JcbM+6Eb6qkuZjvSv/CH04r0B5nEEX6FdTPGIy/IxkZDKOhVTm1oXZF6B1NaQhMr" crossorigin="anonymous">
   <script type="module" src="./assets/js/browser.js"></script>
@@ -159,6 +159,7 @@
               <button id="game-include" type="button" hidden disabled>Include</button>
               <button id="game-exclude" type="button" hidden disabled>Exclude</button>
               <button id="game-compact" type="button" disabled>Compact all games</button>
+              <button id="game-auto-exclude" type="button">Auto-exclude</button>
               <button id="game-selection-toggle" type="button" aria-controls="games" disabled>Select</button>
             </div>
           </div>
@@ -193,6 +194,23 @@
               <div class="dialog-actions">
                 <button id="game-compact-cancel" value="cancel" autofocus>Cancel</button>
                 <button id="game-compact-apply" value="compact">Remove older versions</button>
+              </div>
+            </form>
+          </dialog>
+          <dialog id="game-auto-exclude-dialog" class="confirmation-dialog" aria-labelledby="game-auto-exclude-title">
+            <form>
+              <h3 id="game-auto-exclude-title">Auto-exclude inactive games</h3>
+              <div class="settings-fields">
+                <label for="game-inactivity-period">Inactivity period</label>
+                <input id="game-inactivity-period" type="text" value="3m" maxlength="32" pattern="[1-9][0-9]*[dDwWmM]" aria-describedby="game-inactivity-help" required autofocus>
+                <p id="game-inactivity-help" class="message">10d is 10 days, 2w is 2 weeks, and 3m is 3 calendar months.</p>
+              </div>
+              <p id="game-auto-exclude-status" class="message" role="status"></p>
+              <pre id="game-auto-exclude-preview" tabindex="0" aria-label="Games to exclude" hidden></pre>
+              <div class="dialog-actions">
+                <button id="game-auto-exclude-cancel" type="button">Cancel</button>
+                <button id="game-auto-exclude-review" type="submit">Preview</button>
+                <button id="game-auto-exclude-apply" type="button" hidden>Exclude games</button>
               </div>
             </form>
           </dialog>

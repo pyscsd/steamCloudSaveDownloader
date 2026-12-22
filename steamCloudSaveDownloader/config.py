@@ -1,7 +1,11 @@
 import configparser
+from hashlib import sha256
 import os
 import pathlib
 import logging
+import shutil
+import tempfile
+from filelock import FileLock
 from .err import err
 from .err import err_enum
 from .notifier import notifier, notify_method
@@ -34,6 +38,40 @@ Defaults = {
         "wait_interval": (list, "3, 5")
     }
 }
+
+
+def read_config_file(path: pathlib.Path):
+    contents = path.read_text()
+    parser = configparser.ConfigParser()
+    parser.read_string(contents)
+    loaded = config()
+    loaded.parser = parser
+    revision = '"' + sha256(contents.encode()).hexdigest() + '"'
+    return revision, parser, loaded.get_conf()
+
+
+def config_lock(path: pathlib.Path) -> FileLock:
+    return FileLock(f"{path.resolve()}.lock", timeout=5)
+
+
+def replace_config_file(path: pathlib.Path, parser: configparser.ConfigParser) -> None:
+    path = path.resolve()
+    # Check the existing file is writable before replacing it.
+    with path.open("r+"):
+        pass
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as file:
+            temporary = pathlib.Path(file.name)
+            parser.write(file)
+            file.flush()
+            os.fsync(file.fileno())
+        shutil.copymode(path, temporary)
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
 
 class config:
     def raise_err(self, additional_info=""):

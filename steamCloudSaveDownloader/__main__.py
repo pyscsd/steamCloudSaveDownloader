@@ -1,5 +1,6 @@
 from . import args
 from .auth import auth
+from .auto_exclude import plan_exclusions
 from . import config
 from . import db
 from . import err
@@ -15,8 +16,10 @@ from . import web
 import logging
 import logging.handlers
 from contextlib import ExitStack, closing
+from configparser import Error as ConfigError
 from multiprocessing import freeze_support
 import os
+import sqlite3
 import sys
 import traceback
 
@@ -58,6 +61,8 @@ def in_container_check(parsed_args):
 
 def parse():
     parsed_args = args.args().parse(sys.argv[1:])
+    if parsed_args['auto_exclude'] is not None:
+        return parsed_args
     compact_targets = parsed_args['compact']
     ipc_enabled = parsed_args['ipc']
 
@@ -105,6 +110,49 @@ def get_overall_target_counts(p_target:dict, p_game_list:list) -> int:
     return len([game for game in p_game_list if should_process_appid(p_target, game['app_id'])])
 
 
+def run_auto_exclude(config_path, cutoff) -> int:
+    try:
+        revision, _, values = config.read_config_file(config_path)
+        save_dir = values["General"]["save_dir"]
+        target = values["Target"]
+        plan = plan_exclusions(save_dir, cutoff, target["mode"], target["list"])
+        if not plan.games:
+            print("No inactive games to exclude.")
+            return 0
+
+        print(f"Games whose saves are older than {cutoff.isoformat(timespec='seconds')}")
+        for game in plan.games:
+            print(f"  {game.name} ({game.app_id}) - last save {game.last_save}")
+        try:
+            confirmed = input(f"Exclude {len(plan.games)} game(s) from future downloads? [y/n] ").strip().lower() == "y"
+        except EOFError:
+            confirmed = False
+        if not confirmed:
+            print("Auto-exclude cancelled.")
+            return 0
+
+        create_lock_file(save_dir)
+        try:
+            with config.config_lock(config_path):
+                current_revision, parser, _ = config.read_config_file(config_path)
+                if revision != current_revision or plan != plan_exclusions(save_dir, cutoff, target["mode"], target["list"]):
+                    print("The settings or matching games changed. Run auto-exclude again to review the changes.", file=sys.stderr)
+                    return 1
+                if not parser.has_section("Target"):
+                    parser.add_section("Target")
+                parser.set("Target", "mode", plan.mode)
+                parser.set("Target", "list", ", ".join(map(str, plan.app_ids)))
+                config.replace_config_file(config_path, parser)
+        finally:
+            delete_lock_file(save_dir)
+    except (ConfigError, OSError, UnicodeError, sqlite3.Error, err.err, Timeout) as exc:
+        print(f"Auto-exclude failed. {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Excluded {len(plan.games)} game(s). Changes apply on the next downloader run.")
+    return 0
+
+
 def __main__():
     global logger
 
@@ -117,6 +165,8 @@ def __main__():
     try:
         setup_logger()
         parsed_args = parse()
+        if 'auto_exclude' in parsed_args:
+            sys.exit(run_auto_exclude(parsed_args['conf'], parsed_args['auto_exclude']))
         save_dir = parsed_args['General']['save_dir']
 
         utility.save_dir_permission_checking(save_dir)

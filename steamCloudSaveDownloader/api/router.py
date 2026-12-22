@@ -1,33 +1,32 @@
 import sqlite3
 import stat
-from contextlib import aclosing, closing, contextmanager
+from contextlib import ExitStack, aclosing, closing, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
-from zoneinfo import ZoneInfo
 
 from anyio import create_task_group, to_thread
-from fastapi import APIRouter, Header, HTTPException, Path as PathParameter, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Path as PathParameter, Query, Request, Response
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..__main__ import create_lock_file, delete_lock_file
+from ..auto_exclude import STEAM_TIME_ZONE, inactivity_cutoff, plan_exclusions
 from ..db import DB_FILENAME, db, has_table
 from ..err import err, err_enum
 from ..ipc import LastError, is_disabled, is_running, read_last_error, set_enabled, watch_status
 from ..storage import VersionRemoval, storage
 from .schedule import next_scheduled_run
-from .settings import APP_ID
+from .settings import APP_ID, ConfigSettings, get_config_settings
 
 
 router = APIRouter(tags=["Backups"])
 SQLITE_MAX_INTEGER = (1 << 63) - 1
 RecordId = Annotated[int, PathParameter(gt=0, le=SQLITE_MAX_INTEGER)]
 VersionNumber = Annotated[int, Query(ge=0, le=SQLITE_MAX_INTEGER)]
-STEAM_TIME_ZONE = ZoneInfo("America/Los_Angeles")
 
 
 class SteamApp(BaseModel):
@@ -37,6 +36,10 @@ class SteamApp(BaseModel):
 
 class CompactSelection(BaseModel, strict=True, extra="forbid"):
     app_ids: Annotated[list[APP_ID], Field(min_length=1)] | None
+
+
+class AutoExcludeRequest(BaseModel, strict=True, extra="forbid"):
+    period: Annotated[str, Field(min_length=1, max_length=32)]
 
 
 class DownloaderStatus(BaseModel):
@@ -253,6 +256,49 @@ def compact_backups(
     if if_match != revision:
         raise HTTPException(412, "The backups changed since the preview. Open a new preview before compacting.")
     return {"removed": removed}
+
+
+@router.post("/apps/auto-exclude")
+def auto_exclude(
+    selection: AutoExcludeRequest, request: Request, response: Response,
+    target: Annotated[ConfigSettings, Depends(get_config_settings)],
+    if_match: Annotated[str | None, Header()] = None,
+):
+    period = selection.period.strip().lower()
+    try:
+        cutoff = inactivity_cutoff(period)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+    save_dir = request.app.state.save_dir
+    with ExitStack() as lock:
+        if if_match is not None:
+            try:
+                create_lock_file(save_dir)
+            except err as exc:
+                if exc.err_enum == err_enum.LOCKED:
+                    raise HTTPException(409, "Wait for scsd to finish before saving exclusions.") from None
+                raise
+            except OSError:
+                raise HTTPException(503, "Could not access the backup directory.") from None
+            lock.callback(delete_lock_file, save_dir)
+
+        revision, _, values = target.read()
+        try:
+            plan = plan_exclusions(save_dir, cutoff, values["mode"], values["app_ids"])
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, "Could not read the backup catalog.") from None
+        preview_revision = '"' + sha256(repr((period, revision, plan)).encode()).hexdigest() + '"'
+        response.headers["Cache-Control"] = "no-store"
+        if if_match is None:
+            response.headers["ETag"] = preview_revision
+            return {"games": [asdict(game) for game in plan.games], "cutoff": cutoff.isoformat(timespec="seconds")}
+        if if_match != preview_revision:
+            raise HTTPException(412, "The settings or matching games changed. Run the preview again.")
+
+        saved_revision, _, saved = target.save_targets(plan.mode, plan.app_ids, revision) if plan.games else (revision, None, values)
+        response.headers["ETag"] = saved_revision
+        return {"count": len(plan.games), "previousRevision": revision, "values": saved}
 
 
 @router.get("/apps/{app_id}/files", responses={404: {"description": "Steam app not found"}})

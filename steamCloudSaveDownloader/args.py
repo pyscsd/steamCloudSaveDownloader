@@ -5,6 +5,7 @@ import logging
 from .notifier import notifier
 from . import config
 from . import ver
+from .auto_exclude import inactivity_cutoff
 
 class args:
     def __init__(self):
@@ -82,6 +83,10 @@ class args:
         )
 
         self.parser.add_argument("-i", "--ipc", action="store_true", help=argparse.SUPPRESS)
+        self.parser.add_argument(
+            "-z", "--auto-exclude", metavar="PERIOD", type=self.exclusion_cutoff,
+            help="Preview and exclude games with older saves, using -f to save changes (10d, 2w, or 3m)",
+        )
 
     def convert_log_level(level:int):
         if (level == 0):
@@ -97,7 +102,19 @@ class args:
         parsed_args = self.parser.parse_args(raw_args)
         if parsed_args.compact is not None and (parsed_args.auth or parsed_args.stored != [-1]):
             self.parser.error("--compact cannot be combined with -a or -s")
+        if parsed_args.auto_exclude is not None:
+            if parsed_args.auth or parsed_args.stored != [-1] or parsed_args.compact is not None:
+                self.parser.error("--auto-exclude cannot be combined with -a, -s, or --compact")
+            if parsed_args.conf is None:
+                self.parser.error("--auto-exclude requires -f with the configuration file to update")
         return vars(parsed_args)
+
+    @staticmethod
+    def exclusion_cutoff(age):
+        try:
+            return inactivity_cutoff(age)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError(str(exc)) from exc
 
     def compact_targets(self, arg):
         if arg.strip().lower() == "all":

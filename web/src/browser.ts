@@ -564,6 +564,7 @@ function setupGameSelection(entries: ReadonlyMap<number, GameEntry>) {
   const include = element<HTMLButtonElement>("#game-include");
   const exclude = element<HTMLButtonElement>("#game-exclude");
   const compact = element<HTMLButtonElement>("#game-compact");
+  const autoExclude = element("#game-auto-exclude");
   const downloaderStatus = element("#downloader-status");
   const count = element("#game-selection-count");
   const feedback = element("#game-selection-status");
@@ -597,6 +598,7 @@ function setupGameSelection(entries: ReadonlyMap<number, GameEntry>) {
     toggle.textContent = selecting ? "Cancel" : "Select";
     compact.textContent = selecting ? "Compact selected" : "Compact all games";
     count.hidden = include.hidden = exclude.hidden = !selecting;
+    autoExclude.hidden = selecting;
     if (!selecting) {
       for (const checkbox of gamesTable.querySelectorAll<HTMLInputElement>(".game-select:checked")) {
         checkbox.checked = false;
@@ -754,6 +756,86 @@ function setupGameSelection(entries: ReadonlyMap<number, GameEntry>) {
   return updateSelection;
 }
 
+function setupAutoExclude() {
+  const button = element<HTMLButtonElement>("#game-auto-exclude");
+  const dialog = element<HTMLDialogElement>("#game-auto-exclude-dialog");
+  const form = element<HTMLFormElement>("form", dialog);
+  const input = element<HTMLInputElement>("#game-inactivity-period", dialog);
+  const status = element("#game-auto-exclude-status", dialog);
+  const preview = element("#game-auto-exclude-preview", dialog);
+  const cancel = element<HTMLButtonElement>("#game-auto-exclude-cancel", dialog);
+  const review = element<HTMLButtonElement>("#game-auto-exclude-review", dialog);
+  const apply = element<HTMLButtonElement>("#game-auto-exclude-apply", dialog);
+  const feedback = element("#game-selection-status");
+  let revision: string | null = null;
+  let busy = false;
+
+  function resetPreview() {
+    revision = null;
+    status.textContent = "";
+    preview.hidden = apply.hidden = true;
+  }
+
+  async function submit(confirm: boolean) {
+    if (busy || (confirm && !revision)) return;
+    busy = input.readOnly = cancel.disabled = review.disabled = apply.disabled = true;
+    status.textContent = confirm ? "Saving exclusions…" : "Finding inactive games…";
+    try {
+      const headers = new Headers({ "Content-Type": "application/json" });
+      if (confirm && revision) headers.set("If-Match", revision);
+      const response = await fetch(`${api}/auto-exclude`, {
+        method: "POST", headers, body: JSON.stringify({ period: input.value }), cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(typeof data.detail === "string" ? data.detail : "Auto-exclude request failed.");
+      }
+      const etag = response.headers.get("ETag");
+      if (!etag) throw new Error("Could not read the settings revision.");
+
+      if (confirm) {
+        const saved: { count: number; previousRevision: string; values: Settings } = data;
+        element("#settings-form").dispatchEvent(new CustomEvent<SettingsSaved>("settings-saved", {
+          detail: { previousRevision: saved.previousRevision, snapshot: { revision: etag, values: saved.values } },
+        }));
+        dialog.close();
+        feedback.textContent = `Excluded ${saved.count} game${saved.count === 1 ? "" : "s"}. Changes apply on the next downloader run.`;
+      } else {
+        const result: { games: (SteamApp & { last_save: string })[]; cutoff: string } = data;
+        revision = etag;
+        preview.hidden = apply.hidden = !result.games.length;
+        status.textContent = result.games.length
+          ? `Exclude ${result.games.length} game${result.games.length === 1 ? "" : "s"} with saves older than ${dateFormat.format(new Date(result.cutoff))}?`
+          : "No inactive games to exclude.";
+        preview.textContent = result.games.map((game) =>
+          `${game.name} (${game.app_id}) · last save ${game.last_save} Pacific time`).join("\n");
+        preview.scrollTop = 0;
+      }
+    } catch (error) {
+      resetPreview();
+      status.textContent = errorMessage(error);
+    } finally {
+      busy = input.readOnly = cancel.disabled = review.disabled = apply.disabled = false;
+    }
+  }
+
+  button.addEventListener("click", () => {
+    resetPreview();
+    feedback.textContent = "";
+    dialog.showModal();
+  });
+  input.addEventListener("input", resetPreview);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void submit(false);
+  });
+  apply.addEventListener("click", () => { void submit(true); });
+  cancel.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", (event) => {
+    if (busy) event.preventDefault();
+  });
+}
+
 function setupGames() {
   const entries = new Map<number, GameEntry>();
   const body = gamesTable.tBodies[0];
@@ -807,6 +889,7 @@ function setupGames() {
 }
 
 const loadGames = setupGames();
+setupAutoExclude();
 setupSidebar();
 setupStatusUpdates(loadGames);
 setupSteamRelogin();

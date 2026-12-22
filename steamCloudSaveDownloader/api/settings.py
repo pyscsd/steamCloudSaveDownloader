@@ -1,17 +1,12 @@
-from configparser import ConfigParser, Error as ConfigError
-from hashlib import sha256
+from configparser import Error as ConfigError
 from pathlib import Path
-from threading import Lock
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
-import os
-import shutil
-import tempfile
-
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from filelock import Timeout
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from ..config import config
+from ..config import config_lock, read_config_file, replace_config_file
 from ..err import err
 
 
@@ -64,20 +59,14 @@ class SettingsForm(BaseModel, strict=True, extra="forbid"):
 class ConfigSettings:
     def __init__(self, path: Path):
         self.path = path.resolve()
-        self.lock = Lock()
+        self.lock = config_lock(self.path)
 
     def read(self):
         try:
-            contents = self.path.read_text()
-            parser = ConfigParser()
-            parser.read_string(contents)
-            loaded = config()
-            loaded.parser = parser
-            values = loaded.get_conf()
+            revision, parser, values = read_config_file(self.path)
         except (ConfigError, err, OSError, UnicodeError):
             raise HTTPException(409, "The configuration file could not be read.") from None
 
-        revision = '"' + sha256(contents.encode()).hexdigest() + '"'
         form = {field: values[section][key] for field, (section, key) in OPTIONS.items()}
         if form["mode"] not in {"include", "exclude"}:
             form["mode"] = ""
@@ -87,15 +76,26 @@ class ConfigSettings:
         return revision, parser, form
 
     def save(self, settings: SettingsForm, revision: str):
-        with self.lock:
+        return self._save(settings.model_dump(), revision)
+
+    def save_targets(self, mode: str, app_ids: list[int], revision: str):
+        return self._save({"mode": mode, "app_ids": app_ids}, revision)
+
+    def _save(self, submitted, revision: str):
+        try:
+            lock = self.lock.acquire()
+        except (OSError, Timeout):
+            raise HTTPException(409, "The configuration file could not be locked for editing.") from None
+        with lock:
             current_revision, parser, current = self.read()
             if revision != current_revision:
                 raise HTTPException(412, "The config changed since it was loaded. Reload the page before saving.")
 
-            submitted = settings.model_dump()
+            changed = False
             for field, value in submitted.items():
                 if value == current[field]:
                     continue
+                changed = True
                 section, key = OPTIONS[field]
                 if not parser.has_section(section):
                     parser.add_section(section)
@@ -103,32 +103,12 @@ class ConfigSettings:
                     value = ", ".join(map(str, value))
                 parser.set(section, key, str(value).replace("%", "%%"))
 
-            if submitted != current:
-                self.replace_file(parser)
-            return self.read()
-
-    def replace_file(self, parser: ConfigParser) -> None:
-        temp_path = None
-        try:
-            # Check the existing file is writable before replacing it.
-            with self.path.open("r+"):
-                pass
-            with tempfile.NamedTemporaryFile(mode="w", dir=self.path.parent, delete=False) as file:
-                temp_path = Path(file.name)
-                parser.write(file)
-                file.flush()
-                os.fsync(file.fileno())
-            shutil.copymode(self.path, temp_path)
-            temp_path.replace(self.path)
-            temp_path = None
-        except (OSError, UnicodeError):
-            raise HTTPException(409, "The configuration file could not be saved. Check file and directory permissions.") from None
-        finally:
-            if temp_path is not None:
+            if changed:
                 try:
-                    temp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                    replace_config_file(self.path, parser)
+                except (OSError, UnicodeError):
+                    raise HTTPException(409, "The configuration file could not be saved. Check file and directory permissions.") from None
+            return self.read()
 
 
 def get_config_settings(request: Request) -> ConfigSettings:
