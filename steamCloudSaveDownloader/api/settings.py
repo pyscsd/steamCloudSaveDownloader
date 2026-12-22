@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from ..config import config_lock, read_config_file, replace_config_file
 from ..err import err
+from .origin import matches_origin
 
 
 router = APIRouter()
@@ -115,9 +116,7 @@ def get_config_settings(request: Request) -> ConfigSettings:
     target = request.app.state.config_settings
     if target is None:
         raise HTTPException(403, "Start scsd-web with --config to edit a configuration file.")
-    origin = request.headers.get("origin")
-    host = request.url.netloc
-    if origin is not None and origin not in {f"http://{host}", f"https://{host}"}:
+    if not matches_origin(request, allow_missing=True):
         raise HTTPException(403, "Settings requests must come from the same site.")
     return target
 

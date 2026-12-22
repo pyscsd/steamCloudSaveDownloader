@@ -105,6 +105,7 @@ docker run -d --name scsd -v ./data:/data -v /etc/localtime:/etc/localtime:ro hh
 |PGID        |Effective GID that `scsd` runs with|1000|
 |CRON_VAR    |Cron expression for scheduled runs|39 */2 * * *|
 |AUTO_UPDATE |Set to `true` to enable automatic updates for `scsd`|false|
+|SCSD_WEB_PUBLIC_URL |Public origin of scsd-web|Derived from the request|
 
 ---
 

@@ -15,6 +15,7 @@ from ..auth import auth
 from ..config import Defaults
 from ..err import err, err_enum
 from ..ipc import is_running
+from .origin import matches_origin, target_origin
 
 
 router = APIRouter(tags=["Status"])
@@ -125,9 +126,7 @@ class SessionStatus:
 
 @router.post("/session-status")
 def steam_session_status(request: Request, response: Response) -> dict[str, SessionState]:
-    host = request.url.netloc
-    origin = request.headers.get("origin")
-    if origin is not None and origin not in {f"http://{host}", f"https://{host}"}:
+    if not matches_origin(request, allow_missing=True):
         raise HTTPException(status_code=403, detail="Session status requests must come from the same site.")
 
     response.headers["Cache-Control"] = "no-store"
@@ -136,9 +135,7 @@ def steam_session_status(request: Request, response: Response) -> dict[str, Sess
 
 @router.post("/steam-login")
 async def steam_login(request: Request, response: Response) -> dict[str, SessionState]:
-    host = request.url.netloc
-    origin = request.headers.get("origin")
-    if origin not in {f"http://{host}", f"https://{host}"}:
+    if not matches_origin(request):
         raise _login_error(403, "Sign-in requests must come from the same site.")
     if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
         raise _login_error(415, "Sign-in requests must use JSON.")
@@ -156,8 +153,7 @@ async def steam_login(request: Request, response: Response) -> dict[str, Session
         r"[A-Za-z0-9]{5}", credentials.code.get_secret_value()
     ):
         raise _login_error(422, "Enter your Steam account name, password, and five-character 2FA code.")
-    # The browser's Origin reflects its connection to the proxy, even if the upstream uses HTTP.
-    if origin == f"http://{host}" and not credentials.allow_insecure:
+    if target_origin(request).startswith("http://") and not credentials.allow_insecure:
         raise _login_error(403, "Confirm the unencrypted connection warning before signing in over HTTP.")
 
     response.headers["Cache-Control"] = "no-store"

@@ -22,7 +22,7 @@ def backup_client(monkeypatch, authenticated_client):
 
 
 @pytest.mark.parametrize("scheme", ["http", "https"])
-def test_web_auth_setup_cookie_basic_and_logout(tmp_path, scheme):
+def test_web_auth_setup_cookie_basic_and_logout(tmp_path, monkeypatch, scheme):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
@@ -32,6 +32,7 @@ def test_web_auth_setup_cookie_basic_and_logout(tmp_path, scheme):
     from steamCloudSaveDownloader.api.app import create_app
     from steamCloudSaveDownloader.api.web_auth import COOKIE
 
+    monkeypatch.delenv("SCSD_WEB_PUBLIC_URL", raising=False)
     save_dir = tmp_path / "backups"
     config_path = tmp_path / "scsd.conf"
     config_path.write_text(f"[General]\nsave_dir = {save_dir}\n", encoding="utf-8")
@@ -92,7 +93,7 @@ def test_web_auth_setup_cookie_basic_and_logout(tmp_path, scheme):
         assert "Secure" in response.headers["Set-Cookie"]
 
 
-def test_web_auth_migrates_existing_hash_to_save_directory(tmp_path):
+def test_web_auth_migrates_existing_hash_to_save_directory(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
@@ -100,6 +101,7 @@ def test_web_auth_migrates_existing_hash_to_save_directory(tmp_path):
     from steamCloudSaveDownloader.api.app import create_app
     from steamCloudSaveDownloader.api.web_auth import WebAuth
 
+    monkeypatch.delenv("SCSD_WEB_PUBLIC_URL", raising=False)
     config_path = tmp_path / "scsd.conf"
     save_dir = tmp_path / "backups"
     config_path.write_text(f"[General]\nsave_dir = {save_dir}\n", encoding="utf-8")
@@ -114,6 +116,51 @@ def test_web_auth_migrates_existing_hash_to_save_directory(tmp_path):
     with TestClient(app, base_url="http://scsd.test") as client:
         assert client.get("/", follow_redirects=False).headers["Location"] == "/login"
         assert client.post("/login", json={"password": password}, headers={"Origin": "http://scsd.test"}).status_code == 200
+
+
+@pytest.mark.parametrize(("public_url", "origin"), [
+    ("https://SCSD.example.test:8443/", "https://scsd.example.test:8443"),
+    ("http://192.0.2.10:80", "http://192.0.2.10"),
+])
+def test_web_public_url_matches_browser_origin_behind_proxy(tmp_path, monkeypatch, public_url, origin):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from steamCloudSaveDownloader.api.app import create_app
+
+    monkeypatch.setenv("SCSD_WEB_PUBLIC_URL", public_url)
+    config_path = tmp_path / "scsd.conf"
+    config_path.write_text("[General]\n", encoding="utf-8")
+    app = create_app(tmp_path, config_path=config_path)
+
+    with TestClient(app, base_url="http://scsd.internal:8000") as client:
+        wrong_origin = {"Origin": f"{origin}.other" if origin.startswith("http:") else "https://scsd.example.test"}
+        assert "SCSD_WEB_PUBLIC_URL" in client.get("/setup").text
+        mismatch = client.post("/setup", json={"password": "abcdef"}, headers=wrong_origin)
+        assert mismatch.status_code == 403
+        assert "SCSD_WEB_PUBLIC_URL" in mismatch.json()["detail"]
+        setup = client.post("/setup", json={"password": "abcdef"}, headers={"Origin": origin})
+        assert setup.status_code == 200
+        assert ("Secure" in setup.headers["Set-Cookie"]) == origin.startswith("https://")
+
+        # The proxy forwards the browser cookie even when the upstream connection uses HTTP.
+        cookie = setup.headers["Set-Cookie"].split(";", 1)[0]
+        headers = {"Origin": origin, "Cookie": cookie}
+        assert client.post("/api/v1/session-status", headers=headers).status_code == 200
+        settings = client.get("/api/v1/settings", headers=headers)
+        assert settings.status_code == 200
+        save = client.put("/api/v1/settings", json=settings.json(), headers={**headers, "If-Match": settings.headers["ETag"]})
+        assert save.status_code == 200
+        assert client.post("/api/v1/steam-login", json={}, headers=headers).status_code == 422
+        assert client.get("/api/v1/settings", headers={**headers, **wrong_origin}).status_code == 403
+        assert client.post("/api/v1/session-status", headers={**headers, **wrong_origin}).status_code == 403
+        with client.websocket_connect("ws://scsd.internal:8000/api/v1/status", headers=headers) as socket:
+            assert socket.receive_json()["running"] is False
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("ws://scsd.internal:8000/api/v1/status", headers={**headers, **wrong_origin}):
+                pass
 
 
 def test_settings_save_values_for_next_run(tmp_path, backup_client):

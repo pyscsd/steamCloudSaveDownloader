@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -6,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from ..config import Defaults
 from .logs import router as logs_router
+from .origin import configured_origin
 from .router import router
 from .session import SessionStatus, router as session_router
 from .settings import ConfigSettings, router as settings_router
@@ -30,6 +32,7 @@ def create_app(
     two_factor_method: str = Defaults["General"]["2fa"][1],
 ) -> FastAPI:
     app = FastAPI(title="Steam Cloud Save Downloader API", version="1.0.0")
+    app.state.public_origin = configured_origin(os.getenv("SCSD_WEB_PUBLIC_URL"))
     app.state.save_dir = Path(save_dir).resolve()
     app.state.config_settings = ConfigSettings(config_path) if config_path is not None else None
     app.state.session_status = SessionStatus(app.state.save_dir, two_factor_method)

@@ -17,6 +17,8 @@ from starlette.datastructures import MutableHeaders
 from starlette.requests import HTTPConnection
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse
 
+from .origin import matches_origin, target_origin
+
 
 COOKIE = "scsd_web_session"
 SESSION_SECONDS = 12 * 60 * 60
@@ -164,10 +166,6 @@ def _basic_password(header: str) -> str | None:
     return value[1:] if value.startswith(":") else None
 
 
-def _same_origin(connection: HTTPConnection) -> bool:
-    return connection.headers.get("origin") == f"{connection.url.scheme}://{connection.url.netloc}"
-
-
 class RequireWebAuth:
     def __init__(self, app, auth: WebAuth):
         self.app = app
@@ -221,7 +219,7 @@ class RequireWebAuth:
             return
         if session or basic:
             if (scope["method"] not in {"GET", "HEAD", "OPTIONS"}
-                    and (session or "origin" in connection.headers) and not _same_origin(connection)):
+                    and not matches_origin(connection, allow_missing=not session)):
                 await JSONResponse(
                     {"detail": "Requests must come from the same site."}, status_code=403, headers=NO_STORE,
                 )(scope, receive, send)
@@ -284,8 +282,11 @@ def setup_page(request: Request):
 
 async def _credentials(request: Request):
     auth = request.app.state.web_auth
-    if not _same_origin(request):
-        raise HTTPException(403, "Requests must come from the same site.")
+    if not matches_origin(request):
+        raise HTTPException(
+            403, "Requests must come from the same site. If you use a reverse proxy, set SCSD_WEB_PUBLIC_URL "
+            "to the address you open in your browser and restart scsd-web.",
+        )
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
         raise HTTPException(415, "Expected JSON credentials.")
     body = bytearray()
@@ -308,7 +309,7 @@ def _sign_in(request: Request, auth: WebAuth, stored: str):
     response = JSONResponse({"authenticated": True}, headers=NO_STORE)
     response.set_cookie(
         COOKIE, auth.issue_session(stored), max_age=SESSION_SECONDS, path=request.scope.get("root_path") or "/",
-        httponly=True, secure=request.url.scheme == "https", samesite="strict",
+        httponly=True, secure=target_origin(request).startswith("https://"), samesite="strict",
     )
     return response
 
@@ -344,5 +345,7 @@ async def setup(request: Request):
 def logout(request: Request):
     request.app.state.web_auth.revoke(request.cookies.get(COOKIE, ""))
     response = RedirectResponse("./login", status_code=303, headers=NO_STORE)
-    response.delete_cookie(COOKIE, path=request.scope.get("root_path") or "/")
+    response.delete_cookie(
+        COOKIE, path=request.scope.get("root_path") or "/", secure=target_origin(request).startswith("https://"),
+    )
     return response

@@ -10,6 +10,7 @@ def authenticated_client(tmp_path, monkeypatch):
     from steamCloudSaveDownloader.api.app import create_app
     from steamCloudSaveDownloader.api.web_auth import COOKIE
 
+    monkeypatch.delenv("SCSD_WEB_PUBLIC_URL", raising=False)
     monkeypatch.setattr("steamCloudSaveDownloader.api.app.auth_file", lambda *_: tmp_path / ".test-auth.json")
 
     def make_client(save_dir, **options):

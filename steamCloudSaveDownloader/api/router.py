@@ -22,6 +22,7 @@ from ..err import err, err_enum
 from ..ipc import LastError, is_disabled, is_running, read_last_error, set_enabled, watch_status
 from ..storage import VersionRemoval, storage
 from ..ver import __version__ as web_version
+from .origin import matches_origin
 from .schedule import next_scheduled_run
 from .settings import APP_ID, ConfigSettings, get_config_settings
 
@@ -165,9 +166,7 @@ def downloader_status(request: Request, response: Response) -> DownloaderStatus:
 
 @router.put("/status/enabled")
 def set_downloader_enabled(state: DownloaderEnabled, request: Request, response: Response) -> DownloaderEnabled:
-    origin = request.headers.get("origin")
-    host = request.url.netloc
-    if origin is not None and origin not in {f"http://{host}", f"https://{host}"}:
+    if not matches_origin(request, allow_missing=True):
         raise HTTPException(403, "Downloader settings requests must come from the same site.")
     try:
         set_enabled(request.app.state.save_dir, state.enabled)
@@ -198,9 +197,7 @@ async def _send_downloader_updates(websocket: WebSocket) -> None:
 
 @router.websocket("/status")
 async def downloader_status_updates(websocket: WebSocket) -> None:
-    origin = websocket.headers.get("origin")
-    host = websocket.url.netloc
-    if origin is not None and origin not in {f"http://{host}", f"https://{host}"}:
+    if not matches_origin(websocket, allow_missing=True):
         await websocket.close(code=1008)
         return
 
@@ -233,8 +230,7 @@ def list_apps(request: Request) -> list[SteamApp]:
 def compact_backups(
     selection: CompactSelection, request: Request, response: Response, if_match: Annotated[str | None, Header()] = None
 ) -> dict[str, int | str]:
-    origin = request.headers.get("origin")
-    if origin is not None and origin not in {f"http://{request.url.netloc}", f"https://{request.url.netloc}"}:
+    if not matches_origin(request, allow_missing=True):
         raise HTTPException(403, "Compaction requests must come from the same site.")
 
     save_dir = request.app.state.save_dir
