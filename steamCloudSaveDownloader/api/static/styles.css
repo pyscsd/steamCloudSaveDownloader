@@ -93,14 +93,18 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .confirmation-dialog { max-inline-size: min(26rem, calc(100% - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.7rem; background: var(--surface); color: inherit; }
 .confirmation-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 :is(#game-compact-confirm, #game-auto-exclude-dialog) { max-inline-size: min(48rem, calc(100% - 2rem)); }
+#game-compact-warning { padding: 0.65rem; border: 1px solid light-dark(#dfb331, #a57b19); border-radius: 0.35rem; background: light-dark(#fff3cd, #493711); color: light-dark(#664d03, #ffe28a); }
+#game-compact-confirm:has(#game-compact-apply[hidden]) #game-compact-warning { display: none; }
 :is(#game-compact-preview, #game-auto-exclude-preview) { max-block-size: 45vh; overflow: auto; padding: 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 #game-auto-exclude-dialog .settings-fields, #game-auto-exclude-status:not(:empty) { margin-block-end: 0.75rem; }
 .dialog-actions { justify-content: end; }
 :is(#relogin-dialog, #steam-login-dialog) pre { padding: 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--inset); font: 0.85rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 #relogin-dialog button[value="cancel"] { background: #fff; color: #18272e; }
 #relogin-dialog button[value="cancel"]:hover { background: #f3f6f6; }
-#relogin-dialog button[value="proceed"] { border-color: #b4232c; background: #b4232c; color: #fff; font-weight: 600; }
-#relogin-dialog button[value="proceed"]:hover { background: #8f1d24; }
+#relogin-dialog button[value="proceed"], #game-compact-apply { border-color: #b4232c; background: #b4232c; color: #fff; font-weight: 600; }
+#relogin-dialog button[value="proceed"]:hover, #game-compact-apply:enabled:hover { background: #8f1d24; }
+#game-auto-exclude-apply:enabled { border-color: #167342; background: #167342; color: #fff; font-weight: 600; }
+#game-auto-exclude-apply:enabled:hover { background: #105831; }
 .login-fields { display: grid; gap: 0.45rem; min-inline-size: 0; margin: 1rem 0; padding: 0; border: 0; }
 .login-fields label:not(:first-child) { margin-block-start: 0.35rem; }
 .login-fields input { min-inline-size: 0; }
