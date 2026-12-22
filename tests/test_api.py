@@ -112,6 +112,24 @@ def test_empty_backup_directory_is_not_created(tmp_path, backup_client):
     assert not save_dir.exists()
 
 
+def test_about_reports_installed_core_running_web_and_image_tag(tmp_path, backup_client, monkeypatch):
+    from steamCloudSaveDownloader.ver import __version__
+
+    monkeypatch.setattr("steamCloudSaveDownloader.api.router.version", lambda _: "2.8.1")
+    monkeypatch.setenv("SCSD_IMAGE_TAG", "web-v2.8.0")
+    with backup_client(tmp_path) as client:
+        response = client.get("/api/v1/about")
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.json() == {
+            "core_version": "2.8.1",
+            "web_version": __version__,
+            "docker_image_tag": "web-v2.8.0",
+        }
+        monkeypatch.delenv("SCSD_IMAGE_TAG")
+        assert client.get("/api/v1/about").json()["docker_image_tag"] is None
+
+
 @pytest.mark.parametrize("state", ["refreshed", "expired", "unavailable"])
 def test_session_status_checks_once_and_rechecks_after_cache_expiry(tmp_path, backup_client, monkeypatch, state):
     from requests.exceptions import Timeout

@@ -1,9 +1,11 @@
+import os
 import sqlite3
 import stat
 from contextlib import ExitStack, aclosing, closing, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
 from hashlib import sha256
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -19,6 +21,7 @@ from ..db import DB_FILENAME, db, has_table
 from ..err import err, err_enum
 from ..ipc import LastError, is_disabled, is_running, read_last_error, set_enabled, watch_status
 from ..storage import VersionRemoval, storage
+from ..ver import __version__ as web_version
 from .schedule import next_scheduled_run
 from .settings import APP_ID, ConfigSettings, get_config_settings
 
@@ -32,6 +35,12 @@ VersionNumber = Annotated[int, Query(ge=0, le=SQLITE_MAX_INTEGER)]
 class SteamApp(BaseModel):
     app_id: int
     name: str
+
+
+class AboutInfo(BaseModel):
+    core_version: str
+    web_version: str
+    docker_image_tag: str | None
 
 
 class CompactSelection(BaseModel, strict=True, extra="forbid"):
@@ -124,6 +133,20 @@ def _get_download(save_dir: Path, file: sqlite3.Row, version: int) -> FileRespon
         filename=filename,
         stat_result=backup_stat,
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get("/about", tags=["About"])
+def about(response: Response) -> AboutInfo:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        core_version = version("scsd")
+    except PackageNotFoundError:
+        core_version = web_version
+    return AboutInfo(
+        core_version=core_version,
+        web_version=web_version,
+        docker_image_tag=os.getenv("SCSD_IMAGE_TAG") or None,
     )
 
 

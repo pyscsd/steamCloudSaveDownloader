@@ -98,7 +98,9 @@ jobs:
           target: downloader
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          build-args: SCSD_VERSION=${{ steps.downloader.outputs.version }}
+          build-args: |
+            SCSD_VERSION=${{ steps.downloader.outputs.version }}
+            SCSD_IMAGE_TAG=${{ github.ref_name }}
   docker_web:
     needs: publish
     uses: ./.github/workflows/publish-web.yml

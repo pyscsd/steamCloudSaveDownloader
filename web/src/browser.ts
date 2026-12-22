@@ -29,6 +29,25 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   timeStyle: "short",
 });
 
+async function loadAbout() {
+  const versions = element("#about-versions");
+  const status = element("#about-status");
+  versions.hidden = true;
+  status.textContent = "Loading versions…";
+  try {
+    const info = await getJson<{ core_version: string; web_version: string; docker_image_tag: string | null }>(
+      new URL("./about", api),
+    );
+    element("#about-core-version", versions).textContent = info.core_version;
+    element("#about-web-version", versions).textContent = info.web_version;
+    element("#about-image-tag", versions).textContent = info.docker_image_tag ?? "Unavailable";
+    versions.hidden = false;
+    status.textContent = "";
+  } catch (error) {
+    status.textContent = `Could not load version information. ${errorMessage(error)}`;
+  }
+}
+
 function setupSidebar() {
   const sidebar = element("#sidebar");
   const toggle = element<HTMLButtonElement>("#sidebar-toggle");
@@ -56,6 +75,7 @@ function setupSidebar() {
     });
     watchLogs(tabs[index].id === "logs-tab");
     if (tabs[index].id === "settings-tab") showSettings();
+    if (tabs[index].id === "about-tab") void loadAbout();
   }
 
   function selectTabFromHash() {

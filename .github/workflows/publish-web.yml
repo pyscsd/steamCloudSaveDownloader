@@ -26,6 +26,7 @@ jobs:
           curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 \
             --output /dev/null "https://pypi.org/pypi/scsd/$version/json"
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'image_tag=%s\n' "${IMAGE##*:}" >> "$GITHUB_OUTPUT"
           if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             printf 'stable=true\n' >> "$GITHUB_OUTPUT"
           fi
@@ -36,7 +37,9 @@ jobs:
           target: api
           load: true
           tags: ${{ env.IMAGE }}
-          build-args: SCSD_VERSION=${{ steps.web.outputs.version }}
+          build-args: |
+            SCSD_VERSION=${{ steps.web.outputs.version }}
+            SCSD_IMAGE_TAG=${{ steps.web.outputs.image_tag }}
       - name: Test cron and scsd-web in the same container
         run: |
           container=$(docker run -d -e PUID=1234 -e PGID=2345 \
@@ -50,6 +53,8 @@ jobs:
           docker exec "$container" crontab -l | grep -Fx '45 4 * * 2 /bin/sh /opt/auto_update.sh'
           test "$(docker exec "$container" stat -c '%u:%g' /data)" = '1234:2345'
           test "$(docker exec "$container" stat -c '%u:%g' /config)" = '1234:2345'
+          docker exec "$container" wget -qO- http://127.0.0.1:8000/api/v1/about |
+            python3 -c 'import json, sys; assert json.load(sys.stdin)["docker_image_tag"] == sys.argv[1]' "${IMAGE##*:}"
       - name: Sign in to Docker Hub
         uses: docker/login-action@v3
         with:

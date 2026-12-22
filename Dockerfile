@@ -16,6 +16,9 @@ COPY docker/auto_update.sh /opt/auto_update.sh
 COPY docker/run.sh /opt/run.sh
 COPY docker/scsd_auth /usr/local/bin/scsd_auth
 
+ARG SCSD_IMAGE_TAG=""
+ENV SCSD_IMAGE_TAG=${SCSD_IMAGE_TAG}
+
 VOLUME ["/data", "/config"]
 
 FROM downloader-runtime AS api
