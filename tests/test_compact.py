@@ -140,18 +140,13 @@ def test_compact_preserves_current_save_with_backup_suffix(tmp_path, archive):
     assert_versions(tmp_path, archive, 123, 3)
 
 
-def test_web_compaction_requires_current_preview_and_shares_run_lock(tmp_path, archive):
-    pytest.importorskip("fastapi")
-    pytest.importorskip("httpx")
-    from fastapi.testclient import TestClient
-
+def test_web_compaction_requires_current_preview_and_shares_run_lock(tmp_path, archive, authenticated_client):
     from steamCloudSaveDownloader.__main__ import create_lock_file, delete_lock_file
-    from steamCloudSaveDownloader.api.app import create_app
 
     selected = {"app_ids": [123, 456]}
     all_games = {"app_ids": None}
     compact = "/api/v1/apps/compact"
-    with TestClient(create_app(tmp_path), base_url="http://scsd.test") as client:
+    with authenticated_client(tmp_path) as client:
         response = client.post(compact, json=selected)
         assert response.status_code == 200
         assert response.json()["count"] == 4

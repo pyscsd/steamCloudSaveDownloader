@@ -67,17 +67,11 @@ def test_cli_auto_exclude_prompts_and_saves(tmp_path, catalog):
     assert values["Rotation"]["rotation"] == 7
 
 
-def test_web_auto_exclude_rechecks_preview_and_preserves_include_mode(tmp_path, catalog):
-    pytest.importorskip("fastapi")
-    pytest.importorskip("httpx")
-    from fastapi.testclient import TestClient
-
-    from steamCloudSaveDownloader.api.app import create_app
-
+def test_web_auto_exclude_rechecks_preview_and_preserves_include_mode(tmp_path, catalog, authenticated_client):
     conf = tmp_path / "scsd.conf"
     conf.write_text(f"[General]\nsave_dir = {tmp_path}\n[Target]\nmode = include\nlist = 11, 12, 999\n")
     url = "/api/v1/apps/auto-exclude"
-    with TestClient(create_app(tmp_path, config_path=conf), base_url="http://scsd.test") as client:
+    with authenticated_client(tmp_path, config_path=conf) as client:
         assert client.post(url, json={"period": "0m"}).status_code == 422
         assert client.post(url, json={"period": "3m"}, headers={"Origin": "https://other.test"}).status_code == 403
         preview = client.post(url, json={"period": "3m"})

@@ -45,7 +45,7 @@ jobs:
           container=$(docker run -d -e PUID=1234 -e PGID=2345 \
             -e 'CRON_VAR=15 3 * * 1' -e 'AUTO_UPDATE_CRON=45 4 * * 2' "$IMAGE")
           trap 'docker rm -f "$container" >/dev/null' EXIT
-          if ! timeout 15s bash -c 'until docker exec "$1" pidof crond >/dev/null && docker exec "$1" wget -qO- http://127.0.0.1:8000/api/v1/apps | grep -Fxq "[]"; do sleep 1; done' _ "$container"; then
+          if ! timeout 15s bash -c 'until docker exec "$1" pidof crond >/dev/null && docker exec "$1" wget -qO- http://127.0.0.1:8000/setup | grep -Fq "Set up scsd-web"; do sleep 1; done' _ "$container"; then
             docker logs "$container"
             exit 1
           fi
@@ -53,8 +53,20 @@ jobs:
           docker exec "$container" crontab -l | grep -Fx '45 4 * * 2 /bin/sh /opt/auto_update.sh'
           test "$(docker exec "$container" stat -c '%u:%g' /data)" = '1234:2345'
           test "$(docker exec "$container" stat -c '%u:%g' /config)" = '1234:2345'
-          docker exec "$container" wget -qO- http://127.0.0.1:8000/api/v1/about |
-            python3 -c 'import json, sys; assert json.load(sys.stdin)["docker_image_tag"] == sys.argv[1]' "${IMAGE##*:}"
+          docker exec "$container" python3 -c '
+          import json, secrets, sys
+          from urllib.request import Request, urlopen
+          base = "http://127.0.0.1:8000"
+          password = secrets.token_urlsafe(32)
+          with urlopen(Request(base + "/setup", json.dumps({"password": password}).encode(),
+                               {"Origin": base, "Content-Type": "application/json"})) as response:
+              assert response.status == 200
+              cookie = response.headers["Set-Cookie"].split(";", 1)[0]
+          with urlopen(Request(base + "/api/v1/apps", headers={"Cookie": cookie})) as response:
+              assert json.load(response) == []
+          with urlopen(Request(base + "/api/v1/about", headers={"Cookie": cookie})) as response:
+              assert json.load(response)["docker_image_tag"] == sys.argv[1]
+          ' "${IMAGE##*:}"
       - name: Sign in to Docker Hub
         uses: docker/login-action@v3
         with:

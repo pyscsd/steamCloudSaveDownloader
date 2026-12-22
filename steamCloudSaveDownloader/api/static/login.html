@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in to scsd-web</title>
+  <link rel="icon" href="./assets/favicon.jpg">
+  <link rel="stylesheet" href="./assets/styles.css?v=20">
+  <script src="./assets/js/theme.js"></script>
+  <script type="module" src="./assets/js/auth.js"></script>
+</head>
+<body>
+  <main class="web-auth">
+    <section class="view-panel">
+      <h1><img width="40" height="40" src="./assets/favicon.jpg" alt=""> Sign in to scsd-web</h1>
+      <form method="post">
+        <label for="web-password">Web password</label>
+        <input id="web-password" type="password" autocomplete="current-password" maxlength="256" required autofocus>
+        <p id="web-auth-status" class="message" role="status"></p>
+        <button type="submit">Sign in</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

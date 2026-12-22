@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up scsd-web</title>
+  <link rel="icon" href="./assets/favicon.jpg">
+  <link rel="stylesheet" href="./assets/styles.css?v=20">
+  <script src="./assets/js/theme.js"></script>
+  <script type="module" src="./assets/js/auth.js"></script>
+</head>
+<body>
+  <main class="web-auth">
+    <section class="view-panel">
+      <h1><img width="40" height="40" src="./assets/favicon.jpg" alt=""> Set up scsd-web</h1>
+      <p>Choose a password of at least 6 characters to protect scsd-web.</p>
+      <form method="post">
+        <label for="web-password">New web password</label>
+        <input id="web-password" type="password" autocomplete="new-password" minlength="6" maxlength="256" required autofocus>
+        <label for="web-confirm-password">Confirm password</label>
+        <input id="web-confirm-password" type="password" autocomplete="new-password" minlength="6" maxlength="256" required>
+        <p id="web-auth-status" class="message" role="status"></p>
+        <button type="submit">Save password and sign in</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

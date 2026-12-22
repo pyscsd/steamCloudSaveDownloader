@@ -16,19 +16,104 @@ from steamCloudSaveDownloader.storage import storage
 
 
 @pytest.fixture
-def backup_client(monkeypatch):
+def backup_client(monkeypatch, authenticated_client):
+    monkeypatch.delenv("CRON_VAR", raising=False)
+    return authenticated_client
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_web_auth_setup_cookie_basic_and_logout(tmp_path, scheme):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    from steamCloudSaveDownloader.api.app import create_app
+    from steamCloudSaveDownloader.api.web_auth import COOKIE
+
+    save_dir = tmp_path / "backups"
+    config_path = tmp_path / "scsd.conf"
+    config_path.write_text(f"[General]\nsave_dir = {save_dir}\n", encoding="utf-8")
+    app = create_app(save_dir, config_path=config_path)
+    password = "abcdef"
+    base_url = f"{scheme}://scsd.test"
+    origin = {"Origin": base_url}
+    websocket_url = f"{'wss' if scheme == 'https' else 'ws'}://scsd.test/api/v1/status"
+
+    with TestClient(app, base_url=base_url) as client:
+        assert client.get("/", follow_redirects=False).headers["Location"] == "/setup"
+        setup_page = client.get("/setup").text
+        assert "Set up scsd-web" in setup_page and setup_page.count('minlength="6"') == 2
+        for path in ("/api/v1/apps", "/api/v1/settings", "/api/v1/logs", "/api/v1/about",
+                     "/api/v1/apps/10/files/1/download"):
+            assert client.get(path).status_code == 401
+        assert client.get("/docs", follow_redirects=False).headers["Location"] == "/setup"
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect(websocket_url):
+                pass
+        assert client.post("/setup", json={"password": password}, headers={"Origin": "https://other.test"}).status_code == 403
+        assert client.post("/setup", json={"password": "short"}, headers=origin).status_code == 422
+        assert not app.state.web_auth.path.exists()
+
+        setup = client.post("/setup", json={"password": password}, headers={**origin, "X-Forwarded-Proto": "https"})
+        assert setup.status_code == 200
+        assert "HttpOnly" in setup.headers["Set-Cookie"]
+        assert ("Secure" in setup.headers["Set-Cookie"]) == (scheme == "https")
+        assert "SameSite=strict" in setup.headers["Set-Cookie"]
+        assert app.state.web_auth.path == save_dir / ".scsd-web-auth.json"
+        assert not (config_path.parent / ".scsd-web-auth.json").exists()
+        stored = app.state.web_auth.path.read_text()
+        assert "scrypt-65536-8-2" in stored and password not in stored and client.cookies[COOKIE] not in stored
+        assert client.post("/setup", json={"password": "some-other-test-password"}, headers=origin).status_code == 409
+        assert app.state.web_auth.path.read_text() == stored
+        assert client.get("/api/v1/apps").json() == []
+        assert client.get("/openapi.json").status_code == 200
+        assert client.post("/api/v1/session-status").status_code == 403
+        with client.websocket_connect(websocket_url, headers=origin) as websocket:
+            assert not websocket.receive_json()["running"]
+            assert client.post("/logout", headers=origin, follow_redirects=False).status_code == 303
+            with pytest.raises(WebSocketDisconnect):
+                websocket.receive_json()
+        assert client.get("/api/v1/apps").status_code == 401
+        assert client.get("/", follow_redirects=False).headers["Location"] == "/login"
+        assert client.get("/api/v1/apps", auth=("", password)).json() == []
+        assert client.get("/api/v1/apps", auth=("", "wrong-password")).status_code == 401
+        assert client.post("/login", json={"password": password}, headers=origin).status_code == 200
+        assert client.get("/api/v1/apps").status_code == 200
+
+    # The web process can restart behind a trusted TLS-terminating reverse proxy.
+    restarted = ProxyHeadersMiddleware(create_app(save_dir, config_path=config_path), trusted_hosts="testclient")
+    with TestClient(restarted, base_url="http://scsd.test") as client:
+        response = client.post("/login", json={"password": password}, headers={
+            "Origin": "https://scsd.test", "X-Forwarded-Proto": "https",
+        })
+        assert response.status_code == 200
+        assert "Secure" in response.headers["Set-Cookie"]
+
+
+def test_web_auth_migrates_existing_hash_to_save_directory(tmp_path):
     pytest.importorskip("fastapi")
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
 
     from steamCloudSaveDownloader.api.app import create_app
+    from steamCloudSaveDownloader.api.web_auth import WebAuth
 
-    monkeypatch.delenv("CRON_VAR", raising=False)
+    config_path = tmp_path / "scsd.conf"
+    save_dir = tmp_path / "backups"
+    config_path.write_text(f"[General]\nsave_dir = {save_dir}\n", encoding="utf-8")
+    legacy = WebAuth(tmp_path / ".scsd-web-auth.json")
+    password = "test-password-only"
+    stored = legacy.set_password(password)
 
-    def client_for(save_dir, **options):
-        return TestClient(create_app(save_dir, **options), base_url="http://scsd.test")
-
-    return client_for
+    app = create_app(save_dir, config_path=config_path)
+    assert app.state.web_auth.path == save_dir / ".scsd-web-auth.json"
+    assert app.state.web_auth.read()["password_hash"] == stored
+    assert not legacy.path.exists()
+    with TestClient(app, base_url="http://scsd.test") as client:
+        assert client.get("/", follow_redirects=False).headers["Location"] == "/login"
+        assert client.post("/login", json={"password": password}, headers={"Origin": "http://scsd.test"}).status_code == 200
 
 
 def test_settings_save_values_for_next_run(tmp_path, backup_client):
@@ -162,7 +247,7 @@ def test_session_status_checks_once_and_rechecks_after_cache_expiry(tmp_path, ba
         session_file.write_bytes(b"saved session")
         assert client.post("/api/v1/session-status", headers={"Origin": "http://other.test"}).status_code == 403
         assert client.get("/api/v1/status").json() == {"running": False}
-        with client.websocket_connect("/api/v1/status") as updates:
+        with client.websocket_connect("ws://scsd.test/api/v1/status") as updates:
             assert updates.receive_json() == {"running": False}
         assert not calls
 
@@ -216,21 +301,22 @@ def test_web_steam_login_requires_consent_and_saves_only_session(tmp_path, backu
 
     monkeypatch.setattr(LoginExecutor, "login", login)
     login_url = "/api/v1/steam-login"
+    https_login_url = "https://scsd.test/api/v1/steam-login"
     http_origin = {"Origin": "http://scsd.test"}
     https_origin = {"Origin": "https://scsd.test"}
     session_path = tmp_path / auth.s_session_filename
     with backup_client(tmp_path, two_factor_method="mail") as client:
-        assert client.post(login_url, json=credentials).status_code == 403
+        assert client.post(login_url, json=credentials, headers={"Origin": "null"}).status_code == 403
         assert client.post(login_url, json=credentials, headers={"Origin": "https://other.test"}).status_code == 403
         assert client.post(login_url, json=credentials, headers={**http_origin, "X-Forwarded-Proto": "https"}).status_code == 403
 
-        invalid = client.post(login_url, json={**credentials, "code": "invalid-secret-code"}, headers=https_origin)
+        invalid = client.post(https_login_url, json={**credentials, "code": "invalid-secret-code"}, headers=https_origin)
         assert invalid.status_code == 422
         assert "invalid-secret-code" not in invalid.text and password not in invalid.text
         assert not session_path.exists()
         assert not calls
 
-        response = client.post(login_url, json=credentials, headers=https_origin)
+        response = client.post(https_login_url, json=credentials, headers=https_origin)
         assert response.status_code == 200
         assert response.json() == {"status": "signed_in"}
         assert response.headers["Cache-Control"] == "no-store"
@@ -244,7 +330,7 @@ def test_web_steam_login_requires_consent_and_saves_only_session(tmp_path, backu
         assert stored.refresh_token == "test-refresh-token"
 
         failed_password = "an-incorrect-private-password"
-        failure = client.post(login_url, json={**credentials, "password": failed_password}, headers=https_origin)
+        failure = client.post(https_login_url, json={**credentials, "password": failed_password}, headers=https_origin)
         assert failure.status_code == 401
         assert failed_password not in failure.text
         assert session_path.read_bytes() == contents
@@ -253,7 +339,7 @@ def test_web_steam_login_requires_consent_and_saves_only_session(tmp_path, backu
         assert calls == [username, username, username]
 
         monkeypatch.setattr("steamCloudSaveDownloader.api.session.is_running", lambda _: True)
-        assert client.post(login_url, json=credentials, headers=https_origin).status_code == 409
+        assert client.post(https_login_url, json=credentials, headers=https_origin).status_code == 409
         assert calls == [username, username, username]
 
 
@@ -375,7 +461,7 @@ def test_next_run_updates_while_idle(tmp_path, backup_client, monkeypatch):
         response = client.get("/api/v1/status").json()
         assert response["running"] is False
         assert datetime.fromisoformat(response["next_run_at"]) == next_run
-        with client.websocket_connect("/api/v1/status") as status:
+        with client.websocket_connect("ws://scsd.test/api/v1/status") as status:
             assert reader.submit(status.receive_json).result(timeout=10) == {
                 "running": False, "next_run_at": next_run.isoformat(),
             }
@@ -405,7 +491,7 @@ def test_disabling_downloader_updates_status_and_skips_download_runs(tmp_path, b
     toggle_url = "/api/v1/status/enabled"
 
     with ThreadPoolExecutor(max_workers=1) as reader, backup_client(save_dir) as client:
-        with client.websocket_connect("/api/v1/status") as updates:
+        with client.websocket_connect("ws://scsd.test/api/v1/status") as updates:
             assert reader.submit(updates.receive_json).result(timeout=10) == enabled_status
             rejected = client.put(toggle_url, json={"enabled": False}, headers={"Origin": "https://other.test"})
             assert rejected.status_code == 403
@@ -453,7 +539,7 @@ def test_downloader_saves_last_error_before_backup_catalog_exists(tmp_path, back
     script += "cli.__main__()\n"
 
     with ThreadPoolExecutor(max_workers=1) as reader, backup_client(tmp_path) as client:
-        with client.websocket_connect("/api/v1/status") as status:
+        with client.websocket_connect("ws://scsd.test/api/v1/status") as status:
             assert reader.submit(status.receive_json).result(timeout=10) == {"running": False}
             started_at = datetime.now(UTC)
             result = subprocess.run([sys.executable, "-c", script, "-f", str(conf)], capture_output=True, timeout=10)

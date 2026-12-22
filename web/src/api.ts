@@ -51,8 +51,14 @@ export interface Settings {
   level: number;
 }
 
+export async function apiFetch(url: URL | string, options?: RequestInit): Promise<Response> {
+  const response = await fetch(url, { ...options, cache: "no-store" });
+  if (response.headers.get("X-SCSD-Web-Auth") === "required") location.replace(`./login${location.hash}`);
+  return response;
+}
+
 export async function getJson<T>(url: URL | string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal, cache: "no-store" });
+  const response = await apiFetch(url, { signal });
   if (!response.ok) throw new Error(`Request failed (${response.status})`);
   return response.json();
 }

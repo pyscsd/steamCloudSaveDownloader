@@ -138,6 +138,9 @@ invalid_cookies.txt
 scsd.conf
 .scsd-ipc.json
 .scsd-ipc-*.tmp
+.scsd-web-auth.json
+.scsd-web-auth.json.lock
+.scsd-web-auth-*
 docker_vol/
 .sentry/
 /web/node_modules/

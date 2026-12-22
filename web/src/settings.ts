@@ -1,4 +1,4 @@
-import { errorMessage } from "./api.js";
+import { apiFetch, errorMessage } from "./api.js";
 import type { Settings } from "./api.js";
 import { element } from "./dom.js";
 
@@ -13,7 +13,7 @@ export interface SettingsSaved {
 }
 
 export async function requestSettings(url: URL, update?: SettingsSnapshot): Promise<SettingsSnapshot> {
-  const response = await fetch(url, update ? {
+  const response = await apiFetch(url, update ? {
     method: "PUT",
     headers: { "Content-Type": "application/json", "If-Match": update.revision },
     body: JSON.stringify(update.values),

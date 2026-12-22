@@ -1,7 +1,7 @@
 import { setupLogViewer } from "./logs.js";
 import { requestSettings, setupSettings } from "./settings.js";
 import type { SettingsSaved, SettingsSnapshot } from "./settings.js";
-import { errorMessage, getJson } from "./api.js";
+import { apiFetch, errorMessage, getJson } from "./api.js";
 import type { DownloaderStatus, DownloadProgress, SaveFile, SaveFileInfo, Settings, SteamApp, SteamSessionStatus } from "./api.js";
 import { element } from "./dom.js";
 
@@ -154,7 +154,7 @@ function setupStatusUpdates(onRunFinished: () => void) {
     changingEnabled = enabledToggle.disabled = true;
     updateText(toggleError, "");
     try {
-      const response = await fetch(enabledUrl, {
+      const response = await apiFetch(enabledUrl, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled: !enabled }),
@@ -229,9 +229,13 @@ function setupStatusUpdates(onRunFinished: () => void) {
         showProgress();
       }
     });
-    connection.addEventListener("close", () => {
+    connection.addEventListener("close", (event) => {
       if (socket !== connection) return;
       socket = null;
+      if (event.reason === "Web login required.") {
+        location.replace(`./login${location.hash}`);
+        return;
+      }
       showStatus("disconnected", "Status connection lost. Reconnecting…");
       enabled = undefined;
       enabledToggle.disabled = true;
@@ -303,7 +307,7 @@ function setupSteamRelogin() {
       password.value = "";
       code.value = "";
       await initialStatus;
-      const response = await fetch(new URL("./steam-login", api), {
+      const response = await apiFetch(new URL("./steam-login", api), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -345,7 +349,7 @@ function showSteamSessionStatus(state: SteamSessionStatus["status"]) {
 async function checkSteamSession() {
   let state: SteamSessionStatus["status"] = "unavailable";
   try {
-    const response = await fetch(new URL("./session-status", api), { method: "POST", cache: "no-store" });
+    const response = await apiFetch(new URL("./session-status", api), { method: "POST" });
     if (response.ok) {
       const result: SteamSessionStatus = await response.json();
       if (Object.hasOwn(steamSessionMessages, result.status)) state = result.status;
@@ -710,7 +714,7 @@ function setupGameSelection(entries: ReadonlyMap<number, GameEntry>) {
   async function requestCompaction<T>(appIds: number[] | null, revision?: string) {
     const headers = new Headers({ "Content-Type": "application/json" });
     if (revision) headers.set("If-Match", revision);
-    const response = await fetch(`${api}/compact`, {
+    const response = await apiFetch(`${api}/compact`, {
       method: "POST", headers, body: JSON.stringify({ app_ids: appIds }), cache: "no-store",
     });
     const data = await response.json();
@@ -803,7 +807,7 @@ function setupAutoExclude() {
     try {
       const headers = new Headers({ "Content-Type": "application/json" });
       if (confirm && revision) headers.set("If-Match", revision);
-      const response = await fetch(`${api}/auto-exclude`, {
+      const response = await apiFetch(`${api}/auto-exclude`, {
         method: "POST", headers, body: JSON.stringify({ period: input.value }), cache: "no-store",
       });
       const data = await response.json();
