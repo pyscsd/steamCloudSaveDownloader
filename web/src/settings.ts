@@ -42,7 +42,6 @@ export function setupSettings(url: URL) {
     rotation: element<HTMLInputElement>("#settings-rotation", form),
     log_level: element<HTMLSelectElement>("#settings-log-level", form),
     mode: element<HTMLSelectElement>("#settings-mode", form),
-    app_ids: element<HTMLTextAreaElement>("#settings-app-ids", form),
     notify_if_no_change: element<HTMLInputElement>('[name="notify_if_no_change"]', form),
     notifier: element<HTMLSelectElement>("#settings-notifier", form),
     webhook: element<HTMLInputElement>("#settings-webhook", form),
@@ -51,7 +50,7 @@ export function setupSettings(url: URL) {
   };
   let saved: SettingsSnapshot | undefined;
   let loading = false;
-  let pending: Settings | null = null;
+  let pending: SettingsSnapshot | undefined;
 
   function selectTab(index: number) {
     tabs.forEach((tab, tabIndex) => {
@@ -81,21 +80,15 @@ export function setupSettings(url: URL) {
     });
   });
 
-  function setFieldVisible(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, visible: boolean) {
+  function setFieldVisible(field: HTMLInputElement | HTMLSelectElement, visible: boolean) {
     field.disabled = !visible;
     if (field.parentElement) field.parentElement.hidden = !visible;
   }
 
   function updateConditionalFields() {
-    setFieldVisible(fields.app_ids, fields.mode.value !== "");
     setFieldVisible(fields.webhook, fields.notifier.value === "discord");
     setFieldVisible(fields.path, fields.notifier.value === "script");
     setFieldVisible(fields.level, fields.notifier.value !== "");
-  }
-
-  function loadTargets(values: Settings) {
-    fields.mode.value = values.mode;
-    fields.app_ids.value = values.app_ids.join(", ");
   }
 
   function loadFields(values: Settings) {
@@ -108,7 +101,7 @@ export function setupSettings(url: URL) {
     fields.save_dir.value = values.save_dir;
     fields.rotation.value = String(values.rotation);
     fields.log_level.value = String(values.log_level);
-    loadTargets(values);
+    fields.mode.value = values.mode;
     fields.notify_if_no_change.checked = values.notify_if_no_change;
     fields.notifier.value = values.notifier;
     fields.webhook.value = values.webhook;
@@ -120,11 +113,9 @@ export function setupSettings(url: URL) {
   form.addEventListener("settings-saved", (event) => {
     if (!(event instanceof CustomEvent)) return;
     const { previousRevision, snapshot }: SettingsSaved = event.detail;
-    if (!saved || saved.revision !== previousRevision ||
-        fields.mode.value !== saved.values.mode || fields.app_ids.value !== saved.values.app_ids.join(", ")) return;
+    if (!saved || saved.revision !== previousRevision || fields.mode.value !== saved.values.mode) return;
     saved = snapshot;
-    loadTargets(snapshot.values);
-    updateConditionalFields();
+    fields.mode.value = snapshot.values.mode;
   });
 
   async function load() {
@@ -143,15 +134,11 @@ export function setupSettings(url: URL) {
     }
   }
 
-  fields.mode.addEventListener("change", updateConditionalFields);
   fields.notifier.addEventListener("change", updateConditionalFields);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (save.disabled || dialog.open) return;
-    const ids = fields.app_ids.value.trim().split(/[\s,]+/).filter(Boolean);
-    const invalidIds = ids.some((id) => !/^\d+$/.test(id) || Number(id) < 1 || Number(id) > 4294967295);
-    fields.app_ids.setCustomValidity(invalidIds ? "Enter positive Steam AppIDs separated by commas or spaces." : "");
-    const invalid = form.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(":is(input, select, textarea):invalid");
+    if (save.disabled || dialog.open || !saved) return;
+    const invalid = form.querySelector<HTMLInputElement | HTMLSelectElement>(":is(input, select):invalid");
     if (invalid) {
       const panel = invalid.closest<HTMLElement>('[role="tabpanel"]');
       if (panel) selectTab(panels.indexOf(panel));
@@ -159,29 +146,32 @@ export function setupSettings(url: URL) {
       return;
     }
     pending = {
-      save_dir: fields.save_dir.value.trim(),
-      rotation: fields.rotation.valueAsNumber,
-      log_level: Number(fields.log_level.value),
-      mode: fields.mode.value as Settings["mode"],
-      app_ids: fields.app_ids.disabled ? saved?.values.app_ids ?? [] : ids.map(Number),
-      notify_if_no_change: fields.notify_if_no_change.checked,
-      notifier: fields.notifier.value as Settings["notifier"],
-      webhook: fields.webhook.value.trim(),
-      path: fields.path.value.trim(),
-      level: Number(fields.level.value),
+      revision: saved.revision,
+      values: {
+        save_dir: fields.save_dir.value.trim(),
+        rotation: fields.rotation.valueAsNumber,
+        log_level: Number(fields.log_level.value),
+        mode: fields.mode.value as Settings["mode"],
+        app_ids: saved.values.app_ids,
+        notify_if_no_change: fields.notify_if_no_change.checked,
+        notifier: fields.notifier.value as Settings["notifier"],
+        webhook: fields.webhook.value.trim(),
+        path: fields.path.value.trim(),
+        level: Number(fields.level.value),
+      },
     };
     dialog.returnValue = "";
     dialog.showModal();
   });
 
   dialog.addEventListener("close", async () => {
-    const values = pending;
-    pending = null;
-    if (dialog.returnValue !== "save" || !values || !saved) return;
+    const update = pending;
+    pending = undefined;
+    if (dialog.returnValue !== "save" || !update) return;
     save.disabled = true;
     status.textContent = "Saving settings…";
     try {
-      saved = await requestSettings(url, { values, revision: saved.revision });
+      saved = await requestSettings(url, update);
       status.textContent = "Settings saved. Changes will apply on the next downloader run.";
       form.dispatchEvent(new Event("settings-saved"));
     } catch (error) {

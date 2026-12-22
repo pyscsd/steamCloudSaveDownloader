@@ -6,7 +6,7 @@
   <title>Steam Cloud Save Downloader</title>
   <link rel="icon" type="image/jpeg" sizes="256x256" href="./assets/favicon.jpg">
   <script src="./assets/js/theme.js"></script>
-  <link rel="stylesheet" href="./assets/styles.css?v=22">
+  <link rel="stylesheet" href="./assets/styles.css?v=26">
   <link id="fuse-module" rel="modulepreload" href="https://cdn.jsdelivr.net/npm/fuse.js@7.5.0/dist/fuse.basic.min.mjs"
         integrity="sha384-JcbM+6Eb6qkuZjvSv/CH04r0B5nEEX6FdTPGIy/IxkZDKOhVTm1oXZF6B1NaQhMr" crossorigin="anonymous">
   <script type="module" src="./assets/js/browser.js"></script>
@@ -262,11 +262,7 @@
                   <option value="include">Include listed games</option>
                   <option value="exclude">Exclude listed games</option>
                 </select>
-                <div class="settings-field" hidden>
-                  <label for="settings-app-ids">AppID List</label>
-                  <textarea id="settings-app-ids" name="app_ids" rows="3" aria-describedby="settings-app-ids-help" disabled></textarea>
-                  <p id="settings-app-ids-help" class="message">Separate AppIDs with commas or spaces.</p>
-                </div>
+                <p class="message">Use <strong>Select</strong> on the <a href="#files">Files</a> tab to add games to the include or exclude list.</p>
               </div>
               <div id="notification-settings" class="settings-fields" role="tabpanel" aria-labelledby="notification-tab" hidden>
                 <label class="settings-checkbox"><input name="notify_if_no_change" type="checkbox"> Notify if no change</label>

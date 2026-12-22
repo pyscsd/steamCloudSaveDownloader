@@ -84,8 +84,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .settings-help:hover [role="tooltip"] { visibility: visible; }
 .settings-checkbox { display: flex; align-items: center; gap: 0.35rem; }
 .settings-checkbox input { accent-color: var(--link); }
-.settings-fields :is(input:not([type="checkbox"]), select, textarea), .login-fields input, :is(.settings-actions, .dialog-actions, .status-action-row) button { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
-.settings-fields textarea { resize: vertical; }
+.settings-fields :is(input:not([type="checkbox"]), select), .login-fields input, :is(.settings-actions, .dialog-actions, .status-action-row) button { padding: 0.45rem 0.65rem; border: 1px solid var(--border); border-radius: 0.35rem; background: var(--surface); color: inherit; font: inherit; }
 .settings-actions, .dialog-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 #settings-form > .settings-actions { padding: 0 1.25rem 1rem; }
 :is(.settings-actions, .dialog-actions, .status-action-row) button:enabled { cursor: pointer; }
