@@ -861,6 +861,10 @@ function setupAutoExclude() {
 }
 
 function setupGames() {
+  new ResizeObserver(([{ borderBoxSize }]) => {
+    gamesTable.style.setProperty("--files-toolbar-height", `${borderBoxSize[0].blockSize}px`);
+  }).observe(element(".files-toolbar"), { box: "border-box" });
+
   const entries = new Map<number, GameEntry>();
   const body = gamesTable.tBodies[0];
   const updateSearch = setupGameSearch(entries);
